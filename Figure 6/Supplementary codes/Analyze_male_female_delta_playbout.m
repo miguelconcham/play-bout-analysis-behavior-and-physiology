@@ -212,6 +212,9 @@ end
 
 if options.make_figure
     figure_handle = local_plot(results);
+    set(figure_handle, 'Visible', 'on');
+    figure(figure_handle);
+    drawnow;
     if options.write_outputs
         savefig(figure_handle, fullfile(output_folder, ...
             'male_female_delta_playbout_psth.fig'));
