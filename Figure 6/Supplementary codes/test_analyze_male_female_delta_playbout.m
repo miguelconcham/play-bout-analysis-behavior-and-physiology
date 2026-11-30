@@ -53,8 +53,9 @@ assert(all(abs(results.group_curves.female.mean(post) - 1.25) < 1e-12), ...
     'Female PSTH does not average animals rather than sessions.');
 assert(all(abs(results.group_curves.male.mean(post) - 4) < 1e-12), ...
     'Male PSTH does not average animals rather than sessions.');
-assert(all(results.group_curves.female.mean(results.time < 0) == 0), ...
-    'Synthetic baseline changed during aggregation.');
+baseline = results.time >= -1 & results.time < 0;
+assert(abs(mean(results.group_curves.female.mean(baseline))) < 1e-12, ...
+    'Synthetic one-second baseline was not centered at zero.');
 
 % Older MI arrays have no embedded identity fields. Their companion
 % animal_names variable must restore first/second folder-token order.
@@ -155,7 +156,15 @@ function recording = local_recording(session_name, animal_names, time, response)
 n_bouts = 2;
 psth = zeros(2, n_bouts, numel(time));
 post = time >= 0;
+baseline = time >= -1 & time < 0;
+baseline_trace = linspace(-1, 1, sum(baseline));
+baseline_trace = (baseline_trace - mean(baseline_trace)) / ...
+    std(baseline_trace, 0);
 for animal_n = 1:2
+    for bout_n = 1:n_bouts
+        psth(animal_n, bout_n, baseline) = ...
+            reshape(baseline_trace, 1, 1, []);
+    end
     psth(animal_n, :, post) = response(animal_n);
 end
 recording = struct();
