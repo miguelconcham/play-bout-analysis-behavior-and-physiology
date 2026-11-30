@@ -1,0 +1,809 @@
+function results = Analyze_male_female_delta_playbout(mi_source, output_folder, options)
+%ANALYZE_MALE_FEMALE_DELTA_PLAYBOUT Compare play-onset delta power by sex.
+%
+% results = Analyze_male_female_delta_playbout()
+%
+% Loads mi_structure_20bins_delta.mat produced by
+% GENERATE_STRUCUTRE_animal_synch. For each session and each of its two
+% animals, play-bout delta-power PSTHs are averaged first. Those
+% session-by-animal means remain separate observations. The scalar response
+% is mean delta power from 0 to +1 s minus mean delta power from -1 to 0 s.
+%
+% Primary model:
+%   PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)
+%
+% This is a crossed mixed model: Animal accounts for repeated sessions of
+% one rat, while Session accounts for the two rats measured together.
+% A second model uses the baseline and post values directly:
+%   MeanDelta ~ Sex*Window + (1|Animal) + (1|Session) + (1|Observation)
+%
+% The PSTH gives every animal equal weight: sessions are averaged within
+% animal before the sex mean and pointwise 95% t confidence interval are
+% calculated. Thin background traces retain every session-by-animal mean.
+%
+% Sex assignment:
+%   female: C1, C2, PD1, PD2
+%   male:   every other animal code
+%
+% Optional inputs:
+%   mi_source     - mi_structure MAT path, a loaded struct with field
+%                   mi_structure, or the mi_structure array itself.
+%   output_folder - output directory.
+%   options.animal_names_file - companion MAT file used by older structs.
+%   options.make_figure        - true by default.
+%   options.write_outputs      - true by default.
+%   options.fit_models         - true by default.
+
+data_root = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
+    '\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis' ...
+    '\play bout analysis behavior and physiology\Data'];
+default_mi_file = fullfile(data_root, 'Analysis results', 'Theta psth', ...
+    'mi_structure_20bins_delta.mat');
+if nargin < 1 || isempty(mi_source)
+    mi_source = default_mi_file;
+end
+if nargin < 2 || isempty(output_folder)
+    output_folder = fullfile(data_root, 'Analysis results', ...
+        'male female delta playbout comparison');
+end
+if nargin < 3
+    options = struct();
+end
+options = local_options(options, mi_source);
+
+[mi_structure, companion_names, source_description] = ...
+    local_load_source(mi_source, options.animal_names_file);
+if isempty(mi_structure)
+    error('DeltaSex:EmptyStructure', 'The MI structure is empty.');
+end
+
+female_animals = {'C1', 'C2', 'PD1', 'PD2'};
+analysis_window = [-1 1];
+baseline_window = [-1 0];
+post_window = [0 1];
+
+reference_time = double(mi_structure(1).psth_time(:)');
+keep_time = reference_time >= analysis_window(1) & ...
+    reference_time <= analysis_window(2);
+plot_time = reference_time(keep_time);
+if isempty(plot_time) || ~any(plot_time < 0) || ~any(plot_time >= 0)
+    error('DeltaSex:TimeRange', ...
+        'The stored PSTH does not cover both -1..0 s and 0..1 s.');
+end
+
+response_table = local_empty_response_table();
+session_curves = zeros(0, numel(plot_time));
+
+for session_n = 1:numel(mi_structure)
+    recording = mi_structure(session_n);
+    [session_name, animal_names] = local_recording_names( ...
+        recording, companion_names, session_n);
+    if numel(animal_names) < 2
+        error('DeltaSex:AnimalNames', ...
+            'Could not identify two animals for MI structure element %d.', ...
+            session_n);
+    end
+    if ~isfield(recording, 'psth_zscored') || ...
+            ~isfield(recording, 'psth_time')
+        error('DeltaSex:MissingPSTH', ...
+            'MI structure element %d lacks psth_zscored or psth_time.', ...
+            session_n);
+    end
+
+    psth = double(recording.psth_zscored);
+    stored_time = double(recording.psth_time(:)');
+    if size(psth, 1) < 2 || size(psth, 3) ~= numel(stored_time)
+        error('DeltaSex:PSTHShape', ...
+            'Unexpected psth_zscored dimensions in element %d.', session_n);
+    end
+
+    for animal_slot = 1:2
+        bout_curves = reshape(psth(animal_slot, :, :), ...
+            size(psth, 2), size(psth, 3));
+        session_mean = mean(bout_curves, 1, 'omitnan');
+        if isequal(stored_time, reference_time)
+            session_mean = session_mean(keep_time);
+        else
+            session_mean = interp1(stored_time, session_mean, plot_time, ...
+                'linear', NaN);
+        end
+
+        animal = string(strtrim(animal_names{animal_slot}));
+        sex = local_sex(animal, female_animals);
+        baseline_mean = mean(session_mean( ...
+            plot_time >= baseline_window(1) & ...
+            plot_time < baseline_window(2)), 'omitnan');
+        post_mean = mean(session_mean( ...
+            plot_time >= post_window(1) & ...
+            plot_time <= post_window(2)), 'omitnan');
+        response = post_mean - baseline_mean;
+        observation = string(session_name) + "__" + animal;
+
+        response_row = table(string(session_name), animal, sex, ...
+            animal_slot, size(bout_curves, 1), baseline_mean, post_mean, ...
+            response, observation, ...
+            'VariableNames', response_table.Properties.VariableNames);
+        response_table = [response_table; response_row]; %#ok<AGROW>
+        session_curves(end + 1, :) = session_mean; %#ok<AGROW>
+    end
+end
+
+valid_response = isfinite(response_table.PostMinusBaseline);
+if ~any(valid_response)
+    error('DeltaSex:NoFiniteResponse', ...
+        'No session-by-animal observation has a finite delta response.');
+end
+
+[animal_table, animal_curves] = local_pool_by_animal( ...
+    response_table, session_curves);
+[group_summary, group_curves] = local_group_summary( ...
+    animal_table, animal_curves, plot_time);
+
+[response_model, response_coefficients, response_model_type] = ...
+    local_response_model(response_table, options.fit_models);
+[window_model, window_coefficients, window_model_type, window_table] = ...
+    local_window_model(response_table, options.fit_models);
+
+curve_table = local_curve_table(response_table, session_curves, plot_time);
+
+results = struct();
+results.source = source_description;
+results.time = plot_time;
+results.analysis_window = analysis_window;
+results.baseline_window = baseline_window;
+results.post_window = post_window;
+results.session_animal_responses = response_table;
+results.session_animal_curves = session_curves;
+results.session_animal_curve_table = curve_table;
+results.animal_responses = animal_table;
+results.animal_curves = animal_curves;
+results.group_summary = group_summary;
+results.group_curves = group_curves;
+results.response_model_type = response_model_type;
+results.response_model = response_model;
+results.response_model_coefficients = response_coefficients;
+results.window_model_type = window_model_type;
+results.window_model = window_model;
+results.window_model_coefficients = window_coefficients;
+results.window_table = window_table;
+results.female_animals = female_animals;
+results.colors = struct('female_teal', [0.00 0.62 0.45], ...
+    'male_orange', [0.90 0.62 0.00]);
+
+if options.write_outputs
+    if exist(output_folder, 'dir') ~= 7
+        mkdir(output_folder);
+    end
+    writetable(response_table, fullfile(output_folder, ...
+        'delta_response_by_session_animal.csv'));
+    writetable(animal_table, fullfile(output_folder, ...
+        'delta_response_by_animal.csv'));
+    writetable(group_summary, fullfile(output_folder, ...
+        'delta_response_sex_summary.csv'));
+    writetable(curve_table, fullfile(output_folder, ...
+        'delta_psth_by_session_animal_long.csv'));
+    local_write_coefficients(response_coefficients, response_model_type, ...
+        fullfile(output_folder, ...
+        'delta_response_mixed_model_coefficients.csv'));
+    local_write_coefficients(window_coefficients, window_model_type, ...
+        fullfile(output_folder, ...
+        'delta_window_mixed_model_coefficients.csv'));
+    save(fullfile(output_folder, 'male_female_delta_playbout_results.mat'), ...
+        'results');
+    local_write_summary(fullfile(output_folder, 'result_summary.txt'), ...
+        results);
+end
+
+if options.make_figure
+    figure_handle = local_plot(results);
+    if options.write_outputs
+        savefig(figure_handle, fullfile(output_folder, ...
+            'male_female_delta_playbout_psth.fig'));
+        exportgraphics(figure_handle, fullfile(output_folder, ...
+            'male_female_delta_playbout_psth.png'), 'Resolution', 300);
+        print(figure_handle, '-vector', '-dsvg', fullfile(output_folder, ...
+            'male_female_delta_playbout_psth.svg'));
+    end
+    results.figure = figure_handle;
+end
+
+fprintf(['Analyzed %d session-by-animal observations from %d sessions and ' ...
+    '%d animals.\n'], height(response_table), ...
+    numel(unique(response_table.Session)), height(animal_table));
+disp(group_summary);
+fprintf('Primary model: %s\n', response_model_type);
+if options.write_outputs
+    fprintf('Outputs: %s\n', output_folder);
+end
+end
+
+function options = local_options(options, mi_source)
+defaults = struct('animal_names_file', '', 'make_figure', true, ...
+    'write_outputs', true, 'fit_models', true);
+names = fieldnames(defaults);
+for k = 1:numel(names)
+    if ~isfield(options, names{k}) || isempty(options.(names{k}))
+        options.(names{k}) = defaults.(names{k});
+    end
+end
+options.make_figure = logical(options.make_figure);
+options.write_outputs = logical(options.write_outputs);
+options.fit_models = logical(options.fit_models);
+
+if isempty(options.animal_names_file) && ...
+        (ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source)))
+    [folder, name] = fileparts(char(mi_source));
+    candidate_name = strrep(name, 'mi_structure_', ...
+        'animal_names_mi_structure_');
+    candidate = fullfile(folder, [candidate_name '.mat']);
+    if exist(candidate, 'file') == 2
+        options.animal_names_file = candidate;
+    end
+end
+end
+
+function [mi_structure, companion_names, description] = ...
+    local_load_source(mi_source, animal_names_file)
+companion_names = [];
+if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
+    file_name = char(mi_source);
+    if exist(file_name, 'file') ~= 2
+        error('DeltaSex:MissingMIFile', 'MI file not found: %s', file_name);
+    end
+    loaded = load(file_name);
+    if ~isfield(loaded, 'mi_structure')
+        error('DeltaSex:MissingVariable', ...
+            '%s does not contain mi_structure.', file_name);
+    end
+    mi_structure = loaded.mi_structure;
+    description = string(file_name);
+elseif isstruct(mi_source) && isscalar(mi_source) && ...
+        isfield(mi_source, 'mi_structure')
+    mi_structure = mi_source.mi_structure;
+    if isfield(mi_source, 'animal_names')
+        companion_names = mi_source.animal_names;
+    end
+    description = "in-memory loaded structure";
+elseif isstruct(mi_source)
+    mi_structure = mi_source;
+    description = "in-memory mi_structure";
+else
+    error('DeltaSex:SourceType', ...
+        'mi_source must be a MAT path or a structure.');
+end
+
+if ~isempty(animal_names_file)
+    if exist(animal_names_file, 'file') ~= 2
+        error('DeltaSex:MissingNamesFile', ...
+            'Animal-names file not found: %s', animal_names_file);
+    end
+    names_loaded = load(animal_names_file);
+    if isfield(names_loaded, 'animal_names')
+        companion_names = names_loaded.animal_names;
+    else
+        fields = fieldnames(names_loaded);
+        companion_names = names_loaded.(fields{1});
+    end
+end
+end
+
+function [session_name, animal_names] = local_recording_names( ...
+    recording, companion_names, session_n)
+session_name = "";
+animal_names = {};
+if isfield(recording, 'session_name') && ~isempty(recording.session_name)
+    session_name = string(recording.session_name);
+end
+if isfield(recording, 'animal_names') && ...
+        numel(recording.animal_names) >= 2
+    animal_names = cellstr(string(recording.animal_names(:)'));
+end
+
+if isempty(animal_names) && ~isempty(companion_names)
+    if iscell(companion_names)
+        if size(companion_names, 1) >= session_n
+            source_name = companion_names{session_n, 1};
+        else
+            source_name = '';
+        end
+    elseif isstring(companion_names)
+        source_name = companion_names(session_n, 1);
+    elseif ischar(companion_names) && size(companion_names, 1) >= session_n
+        source_name = strtrim(companion_names(session_n, :));
+    else
+        source_name = '';
+    end
+    tokens = regexp(strtrim(char(string(source_name))), '\s+', 'split');
+    if numel(tokens) >= 2
+        animal_names = tokens(1:2);
+        if strlength(session_name) == 0
+            session_name = string(strtrim(char(string(source_name))));
+        end
+    end
+end
+
+if isempty(animal_names) && strlength(session_name) > 0
+    tokens = regexp(strtrim(char(session_name)), '\s+', 'split');
+    if numel(tokens) >= 2
+        animal_names = tokens(1:2);
+    end
+end
+if strlength(session_name) == 0
+    session_name = "session_" + session_n;
+end
+end
+
+function sex = local_sex(animal, female_animals)
+if any(strcmpi(char(animal), female_animals))
+    sex = "female";
+else
+    sex = "male";
+end
+end
+
+function response_table = local_empty_response_table()
+response_table = table('Size', [0 9], ...
+    'VariableTypes', {'string', 'string', 'string', 'double', 'double', ...
+    'double', 'double', 'double', 'string'}, ...
+    'VariableNames', {'Session', 'Animal', 'Sex', 'AnimalSlot', 'NBouts', ...
+    'BaselineMean', 'PostMean', 'PostMinusBaseline', 'Observation'});
+end
+
+function [animal_table, animal_curves] = local_pool_by_animal( ...
+    response_table, session_curves)
+animals = unique(response_table.Animal, 'stable');
+animal_table = table('Size', [numel(animals) 7], ...
+    'VariableTypes', {'string', 'string', 'double', 'double', 'double', ...
+    'double', 'double'}, ...
+    'VariableNames', {'Animal', 'Sex', 'NSessions', 'NBouts', ...
+    'BaselineMean', 'PostMean', 'PostMinusBaseline'});
+animal_curves = nan(numel(animals), size(session_curves, 2));
+for animal_n = 1:numel(animals)
+    use = response_table.Animal == animals(animal_n);
+    animal_table.Animal(animal_n) = animals(animal_n);
+    animal_table.Sex(animal_n) = response_table.Sex(find(use, 1));
+    animal_table.NSessions(animal_n) = sum(use);
+    animal_table.NBouts(animal_n) = sum(response_table.NBouts(use));
+    animal_table.BaselineMean(animal_n) = ...
+        mean(response_table.BaselineMean(use), 'omitnan');
+    animal_table.PostMean(animal_n) = ...
+        mean(response_table.PostMean(use), 'omitnan');
+    animal_table.PostMinusBaseline(animal_n) = ...
+        mean(response_table.PostMinusBaseline(use), 'omitnan');
+    animal_curves(animal_n, :) = mean(session_curves(use, :), 1, 'omitnan');
+end
+end
+
+function [summary, curves] = local_group_summary( ...
+    animal_table, animal_curves, time)
+sex_names = ["female"; "male"];
+summary = table('Size', [2 8], ...
+    'VariableTypes', {'string', 'double', 'double', 'double', ...
+    'double', 'double', 'double', 'double'}, ...
+    'VariableNames', {'Sex', 'NAnimals', 'MeanResponse', 'CILower', ...
+    'CIUpper', 'MeanBaseline', 'MeanPost', 'PostMinusBaseline'});
+curves = struct();
+for sex_n = 1:2
+    use = animal_table.Sex == sex_names(sex_n);
+    values = animal_table.PostMinusBaseline(use);
+    [mean_value, lower, upper] = local_mean_ci(values);
+    summary.Sex(sex_n) = sex_names(sex_n);
+    summary.NAnimals(sex_n) = sum(use);
+    summary.MeanResponse(sex_n) = mean_value;
+    summary.CILower(sex_n) = lower;
+    summary.CIUpper(sex_n) = upper;
+    summary.MeanBaseline(sex_n) = ...
+        mean(animal_table.BaselineMean(use), 'omitnan');
+    summary.MeanPost(sex_n) = mean(animal_table.PostMean(use), 'omitnan');
+    summary.PostMinusBaseline(sex_n) = mean_value;
+
+    [curve_mean, curve_lower, curve_upper] = ...
+        local_pointwise_ci(animal_curves(use, :));
+    field = char(sex_names(sex_n));
+    curves.(field) = struct('time', time, 'mean', curve_mean, ...
+        'lower', curve_lower, 'upper', curve_upper, ...
+        'n_animals', sum(use));
+end
+
+female = animal_table.PostMinusBaseline(animal_table.Sex == "female");
+male = animal_table.PostMinusBaseline(animal_table.Sex == "male");
+[difference, lower, upper] = local_difference_ci(male, female);
+summary.MaleMinusFemale = repmat(difference, height(summary), 1);
+summary.MaleMinusFemaleCILower = repmat(lower, height(summary), 1);
+summary.MaleMinusFemaleCIUpper = repmat(upper, height(summary), 1);
+end
+
+function [model, coefficients, model_type] = ...
+    local_response_model(response_table, fit_models)
+model = [];
+coefficients = table();
+model_type = "not fit";
+if ~fit_models
+    return
+end
+data = response_table(isfinite(response_table.PostMinusBaseline), :);
+if numel(unique(data.Sex)) < 2
+    model_type = "not fit: only one sex";
+    return
+end
+data.Sex = categorical(data.Sex, {'female', 'male'});
+data.Animal = categorical(data.Animal);
+data.Session = categorical(data.Session);
+
+if exist('fitlme', 'file') == 2 && ...
+        numel(unique(data.Animal)) >= 3 && ...
+        numel(unique(data.Session)) >= 2
+    try
+        model = fitlme(data, ...
+            'PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)', ...
+            'FitMethod', 'REML');
+        model_type = "crossed LME: animal and session random intercepts";
+        coefficients = model.Coefficients;
+        return
+    catch exception
+        warning('DeltaSex:ResponseLME', ...
+            'Crossed response LME failed: %s', exception.message);
+    end
+end
+if exist('fitlme', 'file') == 2 && numel(unique(data.Animal)) >= 2
+    try
+        model = fitlme(data, ...
+            'PostMinusBaseline ~ Sex + (1|Animal)', 'FitMethod', 'REML');
+        model_type = "LME fallback: animal random intercept";
+        coefficients = model.Coefficients;
+        return
+    catch exception
+        warning('DeltaSex:ResponseAnimalLME', ...
+            'Animal-intercept response LME failed: %s', exception.message);
+    end
+end
+if exist('fitlm', 'file') == 2
+    model = fitlm(data, 'PostMinusBaseline ~ Sex');
+    model_type = "linear-model fallback: repeated measures not modeled";
+    coefficients = model.Coefficients;
+else
+    model_type = "not fit: Statistics and Machine Learning Toolbox unavailable";
+end
+end
+
+function [model, coefficients, model_type, window_table] = ...
+    local_window_model(response_table, fit_models)
+n = height(response_table);
+window_table = table( ...
+    [response_table.Session; response_table.Session], ...
+    [response_table.Animal; response_table.Animal], ...
+    [response_table.Sex; response_table.Sex], ...
+    [response_table.Observation; response_table.Observation], ...
+    [repmat("baseline", n, 1); repmat("post", n, 1)], ...
+    [response_table.BaselineMean; response_table.PostMean], ...
+    'VariableNames', {'Session', 'Animal', 'Sex', 'Observation', ...
+    'Window', 'MeanDelta'});
+window_table = window_table(isfinite(window_table.MeanDelta), :);
+model = [];
+coefficients = table();
+model_type = "not fit";
+if ~fit_models || numel(unique(window_table.Sex)) < 2
+    return
+end
+window_table.Sex = categorical(window_table.Sex, {'female', 'male'});
+window_table.Window = categorical(window_table.Window, {'baseline', 'post'});
+window_table.Animal = categorical(window_table.Animal);
+window_table.Session = categorical(window_table.Session);
+window_table.Observation = categorical(window_table.Observation);
+
+if exist('fitlme', 'file') == 2 && ...
+        numel(unique(window_table.Animal)) >= 3 && ...
+        numel(unique(window_table.Session)) >= 2
+    try
+        model = fitlme(window_table, ['MeanDelta ~ Sex*Window + ' ...
+            '(1|Animal) + (1|Session) + (1|Observation)'], ...
+            'FitMethod', 'REML');
+        model_type = ['window-interaction LME: animal, session, and ' ...
+            'observation random intercepts'];
+        coefficients = model.Coefficients;
+        return
+    catch exception
+        warning('DeltaSex:WindowLME', ...
+            'Window-interaction LME failed: %s', exception.message);
+    end
+end
+if exist('fitlme', 'file') == 2 && ...
+        numel(unique(window_table.Animal)) >= 2
+    try
+        model = fitlme(window_table, ['MeanDelta ~ Sex*Window + ' ...
+            '(1|Animal) + (1|Observation)'], 'FitMethod', 'REML');
+        model_type = ['window-interaction LME fallback: animal and ' ...
+            'observation random intercepts'];
+        coefficients = model.Coefficients;
+        return
+    catch exception
+        warning('DeltaSex:WindowAnimalLME', ...
+            'Animal/observation window LME failed: %s', exception.message);
+    end
+end
+if exist('fitlme', 'file') == 2
+    try
+        model = fitlme(window_table, ...
+            'MeanDelta ~ Sex*Window + (1|Observation)', ...
+            'FitMethod', 'REML');
+        model_type = ['window-interaction LME fallback: paired ' ...
+            'observation random intercept'];
+        coefficients = model.Coefficients;
+        return
+    catch exception
+        warning('DeltaSex:WindowObservationLME', ...
+            'Paired-observation window LME failed: %s', exception.message);
+    end
+end
+model_type = "not fit: mixed model unavailable or all fits failed";
+end
+
+function curve_table = local_curve_table(response_table, curves, time)
+n_observations = height(response_table);
+n_time = numel(time);
+curve_table = table( ...
+    repelem(response_table.Session, n_time), ...
+    repelem(response_table.Animal, n_time), ...
+    repelem(response_table.Sex, n_time), ...
+    repmat(time(:), n_observations, 1), ...
+    reshape(curves', [], 1), ...
+    'VariableNames', {'Session', 'Animal', 'Sex', 'Time', 'MeanDelta'});
+end
+
+function [mean_value, lower, upper] = local_mean_ci(values)
+values = values(isfinite(values));
+mean_value = mean(values, 'omitnan');
+n = numel(values);
+if n < 2
+    lower = NaN;
+    upper = NaN;
+    return
+end
+critical = local_t_critical(n - 1);
+half_width = critical * std(values, 0) / sqrt(n);
+lower = mean_value - half_width;
+upper = mean_value + half_width;
+end
+
+function [mean_curve, lower, upper] = local_pointwise_ci(curves)
+mean_curve = mean(curves, 1, 'omitnan');
+n = sum(isfinite(curves), 1);
+sd = std(curves, 0, 1, 'omitnan');
+critical = arrayfun(@(df) local_t_critical(df), max(n - 1, 0));
+half_width = critical .* sd ./ sqrt(n);
+half_width(n < 2) = NaN;
+lower = mean_curve - half_width;
+upper = mean_curve + half_width;
+end
+
+function [difference, lower, upper] = local_difference_ci(first, second)
+first = first(isfinite(first));
+second = second(isfinite(second));
+difference = mean(first, 'omitnan') - mean(second, 'omitnan');
+if numel(first) < 2 || numel(second) < 2
+    lower = NaN;
+    upper = NaN;
+    return
+end
+v1 = var(first, 0) / numel(first);
+v2 = var(second, 0) / numel(second);
+se = sqrt(v1 + v2);
+if se == 0
+    lower = difference;
+    upper = difference;
+    return
+end
+df = (v1 + v2)^2 / ...
+    (v1^2 / (numel(first) - 1) + v2^2 / (numel(second) - 1));
+half_width = local_t_critical(df) * se;
+lower = difference - half_width;
+upper = difference + half_width;
+end
+
+function critical = local_t_critical(df)
+if df <= 0 || ~isfinite(df)
+    critical = NaN;
+elseif exist('tinv', 'file') == 2
+    critical = tinv(0.975, df);
+else
+    critical = 1.96;
+end
+end
+
+function figure_handle = local_plot(results)
+female_color = results.colors.female_teal;
+male_color = results.colors.male_orange;
+colors = [female_color; male_color];
+sex_names = ["female", "male"];
+
+figure_handle = figure('Color', 'w', ...
+    'Name', 'Male-female delta power at play onset', ...
+    'Units', 'normalized', 'OuterPosition', [0.1 0.15 0.8 0.65]);
+layout = tiledlayout(1, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+
+ax = nexttile(layout, 1);
+hold(ax, 'on');
+y_limits = local_curve_limits(results);
+patch(ax, [-1 0 0 -1], [y_limits(1) y_limits(1) y_limits(2) y_limits(2)], ...
+    [0.5 0.5 0.5], 'FaceAlpha', 0.035, 'EdgeColor', 'none');
+patch(ax, [0 1 1 0], [y_limits(1) y_limits(1) y_limits(2) y_limits(2)], ...
+    [0.5 0.5 0.5], 'FaceAlpha', 0.015, 'EdgeColor', 'none');
+
+for sex_n = 1:2
+    sex = sex_names(sex_n);
+    color = colors(sex_n, :);
+    light_color = color + (1 - color) * 0.78;
+    use = results.session_animal_responses.Sex == sex;
+    for row = find(use)'
+        plot(ax, results.time, results.session_animal_curves(row, :), ...
+            '-', 'Color', light_color, 'LineWidth', 0.35, ...
+            'HandleVisibility', 'off');
+    end
+    group = results.group_curves.(char(sex));
+    finite_ci = isfinite(group.lower) & isfinite(group.upper);
+    if any(finite_ci)
+        fill(ax, [results.time(finite_ci), fliplr(results.time(finite_ci))], ...
+            [group.upper(finite_ci), fliplr(group.lower(finite_ci))], ...
+            color, 'FaceAlpha', 0.18, 'EdgeColor', 'none', ...
+            'HandleVisibility', 'off');
+    end
+    plot(ax, results.time, group.mean, '-', 'Color', color, ...
+        'LineWidth', 2.5, ...
+        'DisplayName', sprintf('%s (n = %d animals)', ...
+        local_title_case(char(sex)), group.n_animals));
+end
+xline(ax, 0, '--', 'Play onset', 'LabelVerticalAlignment', 'bottom', ...
+    'Color', [0.25 0.25 0.25], 'HandleVisibility', 'off');
+yline(ax, 0, ':', 'Color', [0.35 0.35 0.35], ...
+    'HandleVisibility', 'off');
+xlim(ax, [-1 1]);
+ylim(ax, y_limits);
+xlabel(ax, 'Time from play-bout onset (s)');
+ylabel(ax, 'Delta power (bout-wise z-score)');
+title(ax, 'Play-onset delta-power PSTH');
+text(ax, -0.5, y_limits(2), 'Baseline', 'HorizontalAlignment', 'center', ...
+    'VerticalAlignment', 'top', 'Color', [0.35 0.35 0.35]);
+text(ax, 0.5, y_limits(2), 'Post-onset', 'HorizontalAlignment', 'center', ...
+    'VerticalAlignment', 'top', 'Color', [0.35 0.35 0.35]);
+legend(ax, 'Location', 'best', 'Box', 'off');
+box(ax, 'off');
+
+ax = nexttile(layout, 2);
+hold(ax, 'on');
+for sex_n = 1:2
+    sex = sex_names(sex_n);
+    color = colors(sex_n, :);
+    session_use = results.session_animal_responses.Sex == sex;
+    session_values = results.session_animal_responses.PostMinusBaseline(session_use);
+    n_session = numel(session_values);
+    if n_session == 1
+        jitter = 0;
+    else
+        jitter = linspace(-0.10, 0.10, n_session)';
+    end
+    scatter(ax, sex_n + jitter, session_values, 22, ...
+        color + (1 - color) * 0.45, 'filled', ...
+        'MarkerFaceAlpha', 0.7, 'HandleVisibility', 'off');
+
+    animal_use = results.animal_responses.Sex == sex;
+    animal_values = results.animal_responses.PostMinusBaseline(animal_use);
+    scatter(ax, repmat(sex_n, sum(animal_use), 1), animal_values, 48, ...
+        color, 'filled', 'MarkerEdgeColor', 'w', ...
+        'HandleVisibility', 'off');
+    summary_row = results.group_summary.Sex == sex;
+    group_mean = results.group_summary.MeanResponse(summary_row);
+    lower = results.group_summary.CILower(summary_row);
+    upper = results.group_summary.CIUpper(summary_row);
+    if isfinite(lower) && isfinite(upper)
+        plot(ax, [sex_n sex_n], [lower upper], '-', 'Color', color, ...
+            'LineWidth', 2, 'HandleVisibility', 'off');
+    end
+    plot(ax, [sex_n - 0.18 sex_n + 0.18], [group_mean group_mean], ...
+        '-', 'Color', color * 0.70, 'LineWidth', 3, ...
+        'HandleVisibility', 'off');
+end
+yline(ax, 0, ':', 'Color', [0.35 0.35 0.35]);
+xlim(ax, [0.5 2.5]);
+xticks(ax, [1 2]);
+xticklabels(ax, {'Female', 'Male'});
+ylabel(ax, 'Post minus baseline delta power');
+title(ax, {'Mean response by sex', char(results.response_model_type)});
+box(ax, 'off');
+
+title(layout, ['Delta response around play-bout onset; thin curves are ' ...
+    'session-by-animal means']);
+end
+
+function limits = local_curve_limits(results)
+values = results.session_animal_curves(:);
+values = values(isfinite(values));
+if isempty(values)
+    limits = [-1 1];
+    return
+end
+limits = [min(values), max(values)];
+padding = max(0.1, 0.08 * diff(limits));
+if diff(limits) == 0
+    padding = max(0.1, abs(limits(1)) * 0.1);
+end
+limits = limits + [-padding padding];
+end
+
+function text = local_title_case(text)
+if ~isempty(text)
+    text(1) = upper(text(1));
+end
+end
+
+function local_write_summary(file_name, results)
+file_id = fopen(file_name, 'w');
+if file_id < 0
+    error('DeltaSex:SummaryFile', 'Cannot write %s.', file_name);
+end
+cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
+fprintf(file_id, 'Male-female delta response around play-bout onset\n');
+fprintf(file_id, 'Source: %s\n', results.source);
+fprintf(file_id, ['Response: mean 0 to +1 s minus mean -1 to 0 s, from ' ...
+    'bout-wise z-scored delta power.\n']);
+fprintf(file_id, ['Each model row is one session-by-animal mean; sessions ' ...
+    'are not pooled before modeling.\n\n']);
+for row = 1:height(results.group_summary)
+    item = results.group_summary(row, :);
+    fprintf(file_id, ...
+        '%s: %.4g, 95%% CI [%.4g, %.4g], n=%d animals\n', ...
+        item.Sex, item.MeanResponse, item.CILower, item.CIUpper, ...
+        item.NAnimals);
+end
+fprintf(file_id, '\nMale - female: %.4g, descriptive 95%% CI [%.4g, %.4g]\n', ...
+    results.group_summary.MaleMinusFemale(1), ...
+    results.group_summary.MaleMinusFemaleCILower(1), ...
+    results.group_summary.MaleMinusFemaleCIUpper(1));
+fprintf(file_id, '\nPrimary model: %s\n', results.response_model_type);
+local_print_coefficients(file_id, results.response_model_coefficients);
+fprintf(file_id, '\nBaseline/post interaction model: %s\n', ...
+    results.window_model_type);
+local_print_coefficients(file_id, results.window_model_coefficients);
+end
+
+function local_print_coefficients(file_id, coefficients)
+if isempty(coefficients)
+    fprintf(file_id, 'No model coefficients available.\n');
+    return
+end
+names = coefficients.Properties.RowNames;
+if isempty(names)
+    names = cellstr("coefficient_" + (1:height(coefficients))');
+end
+for row = 1:height(coefficients)
+    fprintf(file_id, '  %s: estimate %.4g', names{row}, ...
+        coefficients.Estimate(row));
+    if ismember('SE', coefficients.Properties.VariableNames)
+        fprintf(file_id, ', SE %.4g', coefficients.SE(row));
+    end
+    if ismember('pValue', coefficients.Properties.VariableNames)
+        fprintf(file_id, ', p %.4g', coefficients.pValue(row));
+    end
+    if all(ismember({'Lower', 'Upper'}, ...
+            coefficients.Properties.VariableNames))
+        fprintf(file_id, ', 95%% CI [%.4g, %.4g]', ...
+            coefficients.Lower(row), coefficients.Upper(row));
+    end
+    fprintf(file_id, '\n');
+end
+end
+
+function local_write_coefficients(coefficients, model_type, file_name)
+if isempty(coefficients)
+    status = table(string(model_type), ...
+        'VariableNames', {'ModelStatus'});
+    writetable(status, file_name);
+    return
+end
+names = coefficients.Properties.RowNames;
+if isempty(names)
+    names = cellstr("coefficient_" + (1:height(coefficients))');
+end
+output = addvars(coefficients, string(names), 'Before', 1, ...
+    'NewVariableNames', 'Term');
+writetable(output, file_name);
+end
