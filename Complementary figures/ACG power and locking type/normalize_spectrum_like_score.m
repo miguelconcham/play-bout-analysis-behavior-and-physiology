@@ -1,13 +1,19 @@
-function [stack, f_range] = normalize_spectrum_like_score(acg, centers, delta_lag, f_grid)
-%NORMALIZE_SPECTRUM_LIKE_SCORE  Power divided by the full-spectrum mean.
+function [stack, f_range] = normalize_spectrum_like_score(acg, centers, delta_lag, f_grid, method)
+%NORMALIZE_SPECTRUM_LIKE_SCORE  Optional scaling of each autocorrelogram spectrum.
 %
 % Each row is one autocorrelogram. Its power is the folded spectrum after
-% 100 ms. Every positive Fourier frequency, through the bin below the
-% Nyquist frequency, enters the mean. The displayed bins are that power
-% divided by the mean, interpolated onto f_grid. This is the power-spectrum
-% form of OscillationScore, which divides its 2-5 Hz peak by the mean of
-% the whole transform. f_range is the frequencies that entered the mean.
+% 100 ms, interpolated onto f_grid. method chooses the scaling:
+%   'none'  power with no normalization. This is the default.
+%   'mean'  divide by the mean power of every positive Fourier frequency,
+%           through the bin below the Nyquist frequency. This is the
+%           power-spectrum form of OscillationScore.
+% f_range is the frequencies that entered the mean. It is [nan nan] when
+% the power is left unnormalized.
 
+if nargin < 5 || isempty(method)
+    method = 'none';
+end
+method = spectrum_norm_method(method);
 f_grid = double(f_grid(:)).';
 acg = double(acg);
 f_range = [nan nan];
@@ -30,17 +36,33 @@ for row = 1:n_rows
     if numel(row_freq) < 2
         continue
     end
-    reference = mean(row_spec);
-    if ~isfinite(reference) || reference <= 0
-        continue
+    reference = 1;
+    if strcmp(method, 'mean')
+        reference = mean(row_spec);
+        if ~isfinite(reference) || reference <= 0
+            continue
+        end
+        used = [used; row_freq(:)]; %#ok<AGROW>
     end
     stack(row, :) = interp1(row_freq, row_spec, f_grid, 'linear', nan) / reference;
-    used = [used; row_freq(:)]; %#ok<AGROW>
 end
 finite = isfinite(used) & used > 0;
 if any(finite)
     f_range = [min(used(finite)), max(used(finite))];
 end
+end
+
+
+function method = spectrum_norm_method(method)
+if ~ischar(method)
+    method = char(method);
+end
+method = lower(strtrim(method));
+if any(strcmp(method, {'none', 'mean'}))
+    return
+end
+error('normalize_spectrum_like_score:method', ...
+    'Spectrum normalization method must be ''none'' or ''mean''.');
 end
 
 

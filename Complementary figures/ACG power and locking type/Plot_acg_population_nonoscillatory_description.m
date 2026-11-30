@@ -81,12 +81,14 @@
 % change classify_on_observed_acg.
 % Section 4 also draws the power spectrum of that same autocorrelogram
 % for oscillatory neurons. The spectrum uses lags after 100 ms. Each
-% figure has two columns. The left column divides each spectrum by the
-% mean power of its full transform, through the Nyquist frequency, as
-% OscillationScore divides its peak by the mean of the whole spectrum.
-% High power and low power each use their own mean. A bar inside the mean
-% panel marks the frequencies in that reference. The right column subtracts a
-% fixed aperiodic fit from the unnormalized power. The fit is an offset
+% figure has two columns. The left column is that power.
+% normalize_spectrum_like_score selects the scaling. 'none', the default,
+% leaves the power unnormalized. 'mean' divides each spectrum by the mean
+% power of its full transform, through the Nyquist frequency, the same
+% mean OscillationScore uses. High power and low power each use their own
+% mean. A bar inside the mean panel marks that range only for 'mean'.
+% The right column subtracts a fixed aperiodic fit from the unnormalized
+% power. The fit is an offset
 % minus an exponent times log10(frequency), repeated on the frequencies
 % that sit on that background, so an oscillatory peak stays. The plotted
 % value is log10 power minus that fit. The first figure puts every
@@ -1082,7 +1084,7 @@ if ~compare_power_on_observed_acg
     spectrum_source = 'All-runs sum-to-1 percentile logit, oscillatory neurons.';
     spectrum_line = 'The spectrum is the folded sum-to-1 percentile logit after 100 ms.';
     spectrum_pair = ['Oscillatory neurons, high and low percentile-logit spectra. ', ...
-        'The left column is power over the full-spectrum mean. The right column removes the aperiodic fit.'];
+        'The left column is the power spectrum. The right column removes the aperiodic fit.'];
 else
     spectrum_checkpoint = '';
     spectrum_method = 'overlap';
@@ -1113,7 +1115,7 @@ else
     spectrum_line = ['The spectrum is the Gaussian-filtered observed autocorrelogram ', ...
         'after 100 ms, the same curve drawn in the other section 4 figures.'];
     spectrum_pair = ['Oscillatory neurons, high and low observed autocorrelogram spectra. ', ...
-        'The left column is power over the full-spectrum mean. The right column removes the aperiodic fit.'];
+        'The left column is the power spectrum. The right column removes the aperiodic fit.'];
 end
 if isempty(spectrum_curves.lag)
     write_spectrum_skip(output_folder, spectrum_note)
@@ -10148,9 +10150,10 @@ low_curves = curves.low(osc_rows, :);
 all_power = acg_spectrum_stack(all_curves, centers, delta_lag, f_grid);
 high_power = acg_spectrum_stack(high_curves, centers, delta_lag, f_grid);
 low_power = acg_spectrum_stack(low_curves, centers, delta_lag, f_grid);
-[all_norm, all_range] = normalize_spectrum_like_score(all_curves, centers, delta_lag, f_grid);
-[high_norm, high_range] = normalize_spectrum_like_score(high_curves, centers, delta_lag, f_grid);
-[low_norm, low_range] = normalize_spectrum_like_score(low_curves, centers, delta_lag, f_grid);
+spectrum_norm_method = 'none';
+[all_norm, all_range] = normalize_spectrum_like_score(all_curves, centers, delta_lag, f_grid, spectrum_norm_method);
+[high_norm, high_range] = normalize_spectrum_like_score(high_curves, centers, delta_lag, f_grid, spectrum_norm_method);
+[low_norm, low_range] = normalize_spectrum_like_score(low_curves, centers, delta_lag, f_grid, spectrum_norm_method);
 all_flat = remove_spectrum_aperiodic(all_power, f_grid);
 high_flat = remove_spectrum_aperiodic(high_power, f_grid);
 low_flat = remove_spectrum_aperiodic(low_power, f_grid);
@@ -10218,24 +10221,26 @@ end
 
 function draw_one_spectrum(power_stack, flat_stack, f_grid, f_band, norm_range, ...
     folder, figure_name, source_line, spectrum_line, color, summary_title, load_note)
-%DRAW_ONE_SPECTRUM  Normalized power beside the aperiodic-removed spectrum.
+%DRAW_ONE_SPECTRUM  Power beside the aperiodic-removed spectrum.
 %
 % Each column puts the neuron image above the mean. The left column is
-% power divided by the mean of the full spectrum. The right column is the
-% unnormalized power after its aperiodic fit is removed.
+% the selected power: unnormalized, or divided by the full-spectrum mean.
+% The right column is the unnormalized power after its aperiodic fit is
+% removed.
 
 power_interval = acg_mean_interval(power_stack);
 flat_interval = acg_mean_interval(flat_stack);
 n = size(power_stack, 1);
 n_power = spectrum_row_count(power_stack);
 n_flat = spectrum_row_count(flat_stack);
+power_label = spectrum_power_label(norm_range);
 open_full_figure(figure_name)
 subplot(2, 2, 1)
 draw_spectrum_image(power_stack, f_grid, 'Neuron', observed_sequential_map())
 if n_power >= 1
     colorbar
 end
-title({source_line, 'Power / full-spectrum mean', sprintf('n = %d, with a spectrum %d', n, n_power)})
+title({source_line, power_label, sprintf('n = %d, with a spectrum %d', n, n_power)})
 subplot(2, 2, 2)
 draw_spectrum_image(flat_stack, f_grid, 'Neuron', observed_diverging_map(), ...
     spectrum_residual_limit(flat_stack))
@@ -10246,7 +10251,7 @@ title({'Aperiodic removed', sprintf('n = %d, with a spectrum %d', n, n_flat)})
 subplot(2, 2, 3)
 hold on
 power_lim = spectrum_mean_limit(power_interval);
-shown_lim = spectrum_range_headroom(power_lim);
+shown_lim = spectrum_shown_limit(power_lim, norm_range);
 shade_spectrum_band(f_band, power_lim)
 if n_power >= 1
     draw_mean_interval(f_grid, power_interval, color)
@@ -10255,7 +10260,7 @@ mark_normalization_range(norm_range, shown_lim, f_grid([1 end]))
 xlim(f_grid([1 end]))
 ylim(shown_lim)
 xlabel('Frequency (Hz)')
-ylabel('Power / full-spectrum mean')
+ylabel(power_label)
 box off
 subplot(2, 2, 4)
 hold on
@@ -10270,8 +10275,8 @@ xlabel('Frequency (Hz)')
 ylabel('Log10 power minus aperiodic fit')
 box off
 sgtitle({source_line, ...
-    'Left: power divided by the mean of the full spectrum, as in OscillationScore.', ...
-    'The bar names the frequencies in that mean. Right: aperiodic fit removed, not normalized.', ...
+    spectrum_left_caption(norm_range), ...
+    'Right: aperiodic fit removed from the unnormalized power.', ...
     'The image is above the mean. The band is the 95% confidence interval. Gold is 2-5 Hz.'}, ...
     'Interpreter', 'none')
 save_script_figure(folder)
@@ -10280,16 +10285,13 @@ write_summary_section(folder, summary_title, join_summary_lines( ...
     source_line, ...
     'Each row is one oscillatory neuron. The order is strongest modulation first.', ...
     spectrum_line, ...
-    'The left column divides each spectrum by the mean power of its full transform.', ...
-    'That mean is the same reference OscillationScore uses for its whole spectrum.', ...
-    sprintf('The mean uses %.3g to %.3g Hz. The panel marks that range.', ...
-        norm_range(1), norm_range(2)), ...
+    spectrum_normalization_lines(norm_range), ...
     'The right column is log10 of the unnormalized power minus its aperiodic fit.', ...
     'The aperiodic fit is not given a normalized spectrum.', ...
     'The band is the 95% t confidence interval of the mean at that frequency.', ...
     'A frequency with fewer than two finite neurons has no interval.', ...
     sprintf('Gold band: %.3g to %.3g Hz.', f_band(1), f_band(2)), ...
-    sprintf('Oscillatory neurons: %d. Normalized spectra: %d. Aperiodic-removed spectra: %d.', ...
+    sprintf('Oscillatory neurons: %d. Power spectra: %d. Aperiodic-removed spectra: %d.', ...
         n, n_power, n_flat)))
 end
 
@@ -10310,7 +10312,8 @@ n_low_flat = spectrum_row_count(low_flat);
 power_limit = spectrum_image_limit([high_power; low_power]);
 flat_limit = spectrum_residual_limit([high_flat; low_flat]);
 power_lim = spectrum_mean_limit(high_interval, low_interval);
-shown_lim = spectrum_range_headroom(power_lim);
+shown_lim = spectrum_shown_limit(power_lim, norm_range);
+power_label = spectrum_power_label(norm_range);
 flat_lim = spectrum_mean_limit(high_flat_interval, low_flat_interval);
 open_full_figure('ACG spectrum, oscillatory, high and low power')
 subplot(3, 2, 1)
@@ -10318,7 +10321,7 @@ draw_spectrum_image(high_power, f_grid, 'Neuron', observed_sequential_map(), pow
 if n_high >= 1
     colorbar
 end
-title({'High 25% delta power', 'Power / full-spectrum mean', ...
+title({'High 25% delta power', power_label, ...
     sprintf('n = %d, with a spectrum %d', n, n_high)})
 subplot(3, 2, 2)
 draw_spectrum_image(high_flat, f_grid, 'Neuron', observed_diverging_map(), flat_limit)
@@ -10332,7 +10335,7 @@ draw_spectrum_image(low_power, f_grid, 'Neuron', observed_sequential_map(), powe
 if n_low >= 1
     colorbar
 end
-title({'Low 25% delta power', 'Power / full-spectrum mean', ...
+title({'Low 25% delta power', power_label, ...
     sprintf('n = %d, with a spectrum %d', n, n_low)})
 subplot(3, 2, 4)
 draw_spectrum_image(low_flat, f_grid, 'Neuron', observed_diverging_map(), flat_limit)
@@ -10350,7 +10353,7 @@ mark_normalization_range(norm_range, shown_lim, f_grid([1 end]))
 xlim(f_grid([1 end]))
 ylim(shown_lim)
 xlabel('Frequency (Hz)')
-ylabel('Power / full-spectrum mean')
+ylabel(power_label)
 legend('Location', 'northeast')
 box off
 subplot(3, 2, 6)
@@ -10365,7 +10368,7 @@ ylabel('Log10 power minus aperiodic fit')
 legend('Location', 'northeast')
 box off
 sgtitle({pair_title, ...
-    'Left column: each tail divided by the mean of its own full spectrum, as in OscillationScore.', ...
+    spectrum_pair_caption(norm_range), ...
     'Right column: the unnormalized power with its aperiodic fit removed.', ...
     'The band around each mean is the 95% confidence interval. The gold band is 2-5 Hz.'}, ...
     'Interpreter', 'none')
@@ -10374,14 +10377,12 @@ write_summary_section(folder, ...
     '4. Oscillatory autocorrelogram spectrum, high and low power', join_summary_lines( ...
     load_note, ...
     'Oscillatory neurons only. The image order is strongest modulation first.', ...
-    'The left column is normalized power. The right column removes the aperiodic fit.', ...
+    'The right column removes the aperiodic fit.', ...
     'High power is the upper image and low power is the middle image. The lower panel draws both means.', ...
     'Each band is the 95% t confidence interval of that mean.', ...
     'The two images in one column share one color range.', ...
     spectrum_line, ...
-    'High power and low power are each divided by the mean of their own full spectrum.', ...
-    sprintf('That mean uses %.3g to %.3g Hz. The mean panel marks that range.', ...
-        norm_range(1), norm_range(2)), ...
+    spectrum_pair_normalization_lines(norm_range), ...
     'The right column fits the aperiodic component on the unnormalized power.', ...
     sprintf('Gold band: %.3g to %.3g Hz.', f_band(1), f_band(2)), ...
     sprintf(['Oscillatory neurons: %d. High-power spectra: %d. Low-power spectra: %d. ', ...
@@ -10450,6 +10451,72 @@ if isempty(values)
     return
 end
 f_range = [min(values), max(values)];
+end
+
+
+function yes = spectrum_uses_mean(f_range)
+yes = numel(f_range) == 2 && all(isfinite(f_range)) && f_range(2) > f_range(1);
+end
+
+
+function label = spectrum_power_label(f_range)
+if spectrum_uses_mean(f_range)
+    label = 'Power / full-spectrum mean';
+    return
+end
+label = 'Power';
+end
+
+
+function y_lim = spectrum_shown_limit(y_lim, f_range)
+if spectrum_uses_mean(f_range)
+    y_lim = spectrum_range_headroom(y_lim);
+end
+end
+
+
+function caption = spectrum_left_caption(f_range)
+if spectrum_uses_mean(f_range)
+    caption = ['Left: power divided by the mean of the full spectrum, ', ...
+        'as in OscillationScore. The bar names the frequencies in that mean.'];
+    return
+end
+caption = 'Left: power, with no normalization.';
+end
+
+
+function caption = spectrum_pair_caption(f_range)
+if spectrum_uses_mean(f_range)
+    caption = ['Left column: each tail divided by the mean of its own full spectrum, ', ...
+        'as in OscillationScore.'];
+    return
+end
+caption = 'Left column: power, with no normalization.';
+end
+
+
+function lines = spectrum_normalization_lines(f_range)
+if spectrum_uses_mean(f_range)
+    lines = { ...
+        'The left column divides each spectrum by the mean power of its full transform.', ...
+        'That mean is the same reference OscillationScore uses for its whole spectrum.', ...
+        sprintf('The mean uses %.3g to %.3g Hz. The panel marks that range.', ...
+            f_range(1), f_range(2))};
+    return
+end
+lines = {'The left column is power, with no normalization.'};
+end
+
+
+function lines = spectrum_pair_normalization_lines(f_range)
+if spectrum_uses_mean(f_range)
+    lines = { ...
+        'High power and low power are each divided by the mean of their own full spectrum.', ...
+        sprintf('That mean uses %.3g to %.3g Hz. The mean panel marks that range.', ...
+            f_range(1), f_range(2))};
+    return
+end
+lines = {'High power and low power are plotted with no normalization.'};
 end
 
 
