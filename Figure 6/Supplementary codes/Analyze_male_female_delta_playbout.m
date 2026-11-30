@@ -355,9 +355,43 @@ mi_structure = local_attach_legacy_behavior(mi_structure, behavior_source);
 if was_nested
     description = description + " (legacy nested mi_structure)";
 end
-if isempty(companion_names) && ~isempty(two_animals_folder)
-    companion_names = local_names_from_session_folders( ...
+if ~isempty(two_animals_folder)
+    folder_names = local_names_from_session_folders( ...
         two_animals_folder, numel(mi_structure));
+    % Legacy animal_names can be a shorter list of outer-group labels
+    % such as Dual/Single. They are not session identities. When the raw
+    % folder count matches the flattened MI count, reconstruct every pair
+    % from those folders exactly as the Estimate script did.
+    if ~isempty(folder_names) && ...
+            (isempty(companion_names) || ...
+             ~local_names_contain_animal_pairs(companion_names))
+        companion_names = folder_names;
+    end
+end
+end
+
+function tf = local_names_contain_animal_pairs(names)
+tf = false;
+if isempty(names)
+    return
+end
+if iscell(names)
+    first_column = names(:, 1);
+elseif isstring(names)
+    first_column = cellstr(names(:, 1));
+elseif ischar(names)
+    first_column = cellstr(names);
+else
+    return
+end
+tf = true;
+for row = 1:numel(first_column)
+    tokens = regexp(strtrim(char(string(first_column{row}))), ...
+        '\s+', 'split');
+    if numel(tokens) < 2
+        tf = false;
+        return
+    end
 end
 end
 
