@@ -43,6 +43,8 @@ data_root = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
     '\play bout analysis behavior and physiology\Data'];
 default_mi_file = fullfile(data_root, 'Analysis results', 'Theta psth', ...
     'mi_structure_20bins_delta.mat');
+default_names_file = fullfile(data_root, 'Analysis results', 'Theta psth', ...
+    'animal_names_mi_structure_20bins_delta.mat');
 if nargin < 1 || isempty(mi_source)
     mi_source = default_mi_file;
 end
@@ -53,7 +55,7 @@ end
 if nargin < 3
     options = struct();
 end
-options = local_options(options, mi_source);
+options = local_options(options, mi_source, default_names_file);
 
 [mi_structure, companion_names, source_description] = ...
     local_load_source(mi_source, options.animal_names_file);
@@ -84,8 +86,10 @@ for session_n = 1:numel(mi_structure)
         recording, companion_names, session_n);
     if numel(animal_names) < 2
         error('DeltaSex:AnimalNames', ...
-            'Could not identify two animals for MI structure element %d.', ...
-            session_n);
+            ['Could not identify two animals for MI structure element %d. ' ...
+             'Older MI files require animal_names_mi_structure_20bins_delta.mat. ' ...
+             'Pass its path as options.animal_names_file, or pass a loaded ' ...
+             'struct containing both mi_structure and animal_names.'], session_n);
     end
     if ~isfield(recording, 'psth_zscored') || ...
             ~isfield(recording, 'psth_time')
@@ -221,7 +225,7 @@ if options.write_outputs
 end
 end
 
-function options = local_options(options, mi_source)
+function options = local_options(options, mi_source, default_names_file)
 defaults = struct('animal_names_file', '', 'make_figure', true, ...
     'write_outputs', true, 'fit_models', true);
 names = fieldnames(defaults);
@@ -234,14 +238,26 @@ options.make_figure = logical(options.make_figure);
 options.write_outputs = logical(options.write_outputs);
 options.fit_models = logical(options.fit_models);
 
-if isempty(options.animal_names_file) && ...
-        (ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source)))
-    [folder, name] = fileparts(char(mi_source));
-    candidate_name = strrep(name, 'mi_structure_', ...
-        'animal_names_mi_structure_');
-    candidate = fullfile(folder, [candidate_name '.mat']);
-    if exist(candidate, 'file') == 2
-        options.animal_names_file = candidate;
+source_has_names = isstruct(mi_source) && ...
+    ((isscalar(mi_source) && isfield(mi_source, 'animal_names')) || ...
+     (isfield(mi_source, 'animal_names') && ...
+      all(arrayfun(@(item) ~isempty(item.animal_names), mi_source))));
+if isempty(options.animal_names_file) && ~source_has_names
+    if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
+        [folder, name] = fileparts(char(mi_source));
+        candidate_name = strrep(name, 'mi_structure_', ...
+            'animal_names_mi_structure_');
+        candidate = fullfile(folder, [candidate_name '.mat']);
+        if exist(candidate, 'file') == 2
+            options.animal_names_file = candidate;
+        end
+    end
+    % A caller may pass mi_structure directly after loading it in the
+    % workspace. Older arrays then contain no identity fields, but their
+    % canonical companion file still provides the folder-order mapping.
+    if isempty(options.animal_names_file) && ...
+            exist(default_names_file, 'file') == 2
+        options.animal_names_file = default_names_file;
     end
 end
 end
