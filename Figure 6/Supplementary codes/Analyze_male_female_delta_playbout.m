@@ -293,11 +293,23 @@ if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
     end
     mi_structure = loaded.mi_structure;
     description = string(file_name);
-elseif isstruct(mi_source) && isscalar(mi_source) && ...
-        isfield(mi_source, 'mi_structure')
-    mi_structure = mi_source.mi_structure;
+elseif isstruct(mi_source) && isfield(mi_source, 'mi_structure') && ...
+        ~isfield(mi_source, 'psth_time') && ...
+        (isscalar(mi_source) || isfield(mi_source, 'animal_names'))
+    % A safe wrapper is scalar:
+    %   source = struct(); source.mi_structure = M; source.animal_names = N;
+    % MATLAB's one-line struct('mi_structure', M, 'animal_names', N)
+    % expands to a struct array when N is a cell array. Recover that common
+    % accidental form as well, instead of treating its elements as MI
+    % recordings.
+    mi_structure = mi_source(1).mi_structure;
     if isfield(mi_source, 'animal_names')
-        companion_names = mi_source.animal_names;
+        if isscalar(mi_source)
+            companion_names = mi_source.animal_names;
+        else
+            companion_names = reshape({mi_source.animal_names}, ...
+                size(mi_source));
+        end
     end
     description = "in-memory loaded structure";
 elseif isstruct(mi_source)
