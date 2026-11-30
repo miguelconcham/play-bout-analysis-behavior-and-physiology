@@ -8,9 +8,10 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 % animals, play-bout delta-power PSTHs are averaged first. Those
 % session-by-animal means remain separate observations. The scalar response
 % is mean delta power from 0 to +1 s minus mean delta power from -1 to 0 s.
-% Before averaging, every bout is re-z-scored to its own -1 to 0 s
-% baseline. Thus the plotted and modeled values use the one-second
-% pre-onset period as mean 0 and standard deviation 1.
+% After averaging bouts within a session and animal, that session mean
+% PSTH is re-z-scored to its own -1 to 0 s baseline. Thus every plotted
+% and modeled session observation has one-second pre-onset mean 0 and
+% standard deviation 1, even when bouts have different missing samples.
 % Signal identity follows Estimate_playbout_behavior_variables exactly:
 % delta slot 1 is the first animal code in the session-folder name and
 % delta slot 2 is the second. The focal map only assigns tracking arrays
@@ -119,8 +120,6 @@ for session_n = 1:numel(mi_structure)
     for animal_slot = 1:2
         bout_curves = reshape(psth(animal_slot, :, :), ...
             size(psth, 2), size(psth, 3));
-        bout_curves = local_baseline_zscore( ...
-            bout_curves, stored_time, baseline_window);
         session_mean = mean(bout_curves, 1, 'omitnan');
         if isequal(stored_time, reference_time)
             session_mean = session_mean(keep_time);
@@ -128,12 +127,17 @@ for session_n = 1:numel(mi_structure)
             session_mean = interp1(stored_time, session_mean, plot_time, ...
                 'linear', NaN);
         end
+        session_mean = local_baseline_zscore( ...
+            session_mean, plot_time, baseline_window);
 
         animal = string(strtrim(animal_names{animal_slot}));
         sex = local_sex(animal, female_animals);
         baseline_mean = mean(session_mean( ...
             plot_time >= baseline_window(1) & ...
             plot_time < baseline_window(2)), 'omitnan');
+        if abs(baseline_mean) < 1e-12
+            baseline_mean = 0;
+        end
         post_mean = mean(session_mean( ...
             plot_time >= post_window(1) & ...
             plot_time <= post_window(2)), 'omitnan');
@@ -174,7 +178,7 @@ results.analysis_window = analysis_window;
 results.baseline_window = baseline_window;
 results.post_window = post_window;
 results.normalization = ...
-    "Each bout z-scored to its own -1 to 0 s pre-onset baseline";
+    "Each session-by-animal mean PSTH z-scored to its -1 to 0 s baseline";
 results.session_animal_responses = response_table;
 results.session_animal_curves = session_curves;
 results.session_animal_curve_table = curve_table;
@@ -254,6 +258,10 @@ baseline_sd = std(curves(:, baseline), 0, 2, 'omitnan');
 baseline_sd(~isfinite(baseline_sd) | baseline_sd <= eps) = NaN;
 normalized = bsxfun(@minus, curves, baseline_mean);
 normalized = bsxfun(@rdivide, normalized, baseline_sd);
+% Remove the tiny floating-point residual so the baseline-window mean is
+% numerically centered after division as well.
+residual = mean(normalized(:, baseline), 2, 'omitnan');
+normalized = bsxfun(@minus, normalized, residual);
 end
 
 function options = local_options(options, mi_source, default_names_file, ...
@@ -1036,7 +1044,8 @@ ylim(ax, y_limits);
 xlabel(ax, 'Time from play-bout onset (s)');
 ylabel(ax, 'Delta power (z-score to -1..0 s)');
 title(ax, 'Play-onset delta-power PSTH');
-text(ax, -0.5, y_limits(2), 'Baseline', 'HorizontalAlignment', 'center', ...
+text(ax, -0.5, y_limits(2), 'Baseline (window mean = 0)', ...
+    'HorizontalAlignment', 'center', ...
     'VerticalAlignment', 'top', 'Color', [0.35 0.35 0.35]);
 text(ax, 0.5, y_limits(2), 'Post-onset', 'HorizontalAlignment', 'center', ...
     'VerticalAlignment', 'top', 'Color', [0.35 0.35 0.35]);
@@ -1118,8 +1127,8 @@ end
 cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
 fprintf(file_id, 'Male-female delta response around play-bout onset\n');
 fprintf(file_id, 'Source: %s\n', results.source);
-fprintf(file_id, ['Normalization: every bout is z-scored to its own -1 to ' ...
-    '0 s baseline before session averaging.\n']);
+fprintf(file_id, ['Normalization: every session-by-animal mean PSTH is ' ...
+    'z-scored to its own -1 to 0 s baseline.\n']);
 fprintf(file_id, ...
     'Response: mean 0 to +1 s minus mean -1 to 0 s.\n');
 fprintf(file_id, ['Each model row is one session-by-animal mean; sessions ' ...
