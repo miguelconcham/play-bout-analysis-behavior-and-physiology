@@ -1236,6 +1236,14 @@ row = find(is_sex & ~is_interaction, 1);
 if isempty(row)
     row = find(is_sex, 1);
 end
+% Older Statistics Toolbox dataset outputs can omit observation names.
+% The primary formula is fixed as Intercept + Sex, with female as the
+% reference category, so its two-row coefficient array is unambiguously
+% [(Intercept); Sex_male].
+if isempty(row) && size(coefficients, 1) == 2
+    row = 2;
+    names{row} = 'Sex_male';
+end
 if isempty(row)
     return
 end
