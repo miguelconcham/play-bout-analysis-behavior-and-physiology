@@ -45,6 +45,10 @@ default_mi_file = fullfile(data_root, 'Analysis results', 'Theta psth', ...
     'mi_structure_20bins_delta.mat');
 default_names_file = fullfile(data_root, 'Analysis results', 'Theta psth', ...
     'animal_names_mi_structure_20bins_delta.mat');
+default_two_animals_folder = fullfile(data_root, 'TWO ANIMALS');
+datasets_two_animals_folder = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
+    '\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis' ...
+    '\DataSets\TWO ANIMALS'];
 if nargin < 1 || isempty(mi_source)
     mi_source = default_mi_file;
 end
@@ -55,10 +59,12 @@ end
 if nargin < 3
     options = struct();
 end
-options = local_options(options, mi_source, default_names_file);
+options = local_options(options, mi_source, default_names_file, ...
+    default_two_animals_folder, datasets_two_animals_folder);
 
 [mi_structure, companion_names, source_description] = ...
-    local_load_source(mi_source, options.animal_names_file);
+    local_load_source(mi_source, options.animal_names_file, ...
+    options.two_animals_folder);
 if isempty(mi_structure)
     error('DeltaSex:EmptyStructure', 'The MI structure is empty.');
 end
@@ -89,7 +95,9 @@ for session_n = 1:numel(mi_structure)
             ['Could not identify two animals for MI structure element %d. ' ...
              'Older MI files require animal_names_mi_structure_20bins_delta.mat. ' ...
              'Pass its path as options.animal_names_file, or pass a loaded ' ...
-             'struct containing both mi_structure and animal_names.'], session_n);
+             'struct containing both mi_structure and animal_names. You can ' ...
+             'also set options.two_animals_folder to the raw TWO ANIMALS ' ...
+             'folder.'], session_n);
     end
     if ~isfield(recording, 'psth_zscored') || ...
             ~isfield(recording, 'psth_time')
@@ -225,9 +233,10 @@ if options.write_outputs
 end
 end
 
-function options = local_options(options, mi_source, default_names_file)
-defaults = struct('animal_names_file', '', 'make_figure', true, ...
-    'write_outputs', true, 'fit_models', true);
+function options = local_options(options, mi_source, default_names_file, ...
+    default_two_animals_folder, datasets_two_animals_folder)
+defaults = struct('animal_names_file', '', 'two_animals_folder', '', ...
+    'make_figure', true, 'write_outputs', true, 'fit_models', true);
 names = fieldnames(defaults);
 for k = 1:numel(names)
     if ~isfield(options, names{k}) || isempty(options.(names{k}))
@@ -260,10 +269,17 @@ if isempty(options.animal_names_file) && ~source_has_names
         options.animal_names_file = default_names_file;
     end
 end
+if isempty(options.two_animals_folder)
+    if exist(default_two_animals_folder, 'dir') == 7
+        options.two_animals_folder = default_two_animals_folder;
+    elseif exist(datasets_two_animals_folder, 'dir') == 7
+        options.two_animals_folder = datasets_two_animals_folder;
+    end
+end
 end
 
 function [mi_structure, companion_names, description] = ...
-    local_load_source(mi_source, animal_names_file)
+    local_load_source(mi_source, animal_names_file, two_animals_folder)
 companion_names = [];
 if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
     file_name = char(mi_source);
@@ -304,6 +320,51 @@ if ~isempty(animal_names_file)
         fields = fieldnames(names_loaded);
         companion_names = names_loaded.(fields{1});
     end
+end
+if isempty(companion_names) && ~isempty(two_animals_folder)
+    companion_names = local_names_from_session_folders( ...
+        two_animals_folder, numel(mi_structure));
+end
+if isempty(companion_names)
+    companion_names = local_names_from_caller_workspace();
+end
+end
+
+function companion_names = local_names_from_caller_workspace()
+companion_names = [];
+try
+    has_names = evalin('base', 'exist(''animal_names'', ''var'') == 1');
+    if has_names
+        candidate = evalin('base', 'animal_names');
+        if iscell(candidate) || isstring(candidate) || ischar(candidate)
+            companion_names = candidate;
+        end
+    end
+catch
+    companion_names = [];
+end
+end
+
+function companion_names = local_names_from_session_folders( ...
+    two_animals_folder, expected_sessions)
+companion_names = [];
+if exist(two_animals_folder, 'dir') ~= 7
+    return
+end
+entries = dir(two_animals_folder);
+entries = entries([entries.isdir] & ...
+    ~ismember({entries.name}, {'.', '..'}));
+if numel(entries) ~= expected_sessions
+    warning('DeltaSex:SessionFolderCount', ...
+        ['Found %d session folders in %s but %d MI structure elements. ' ...
+         'Folder order will not be used for signal identity.'], ...
+        numel(entries), two_animals_folder, expected_sessions);
+    return
+end
+companion_names = cell(expected_sessions, 2);
+for session_n = 1:expected_sessions
+    companion_names{session_n, 1} = entries(session_n).name;
+    companion_names{session_n, 2} = 1;
 end
 end
 
@@ -369,6 +430,32 @@ if numel(folder_tokens) >= 2 && ~isempty(animal_names)
     end
     animal_names = folder_animals;
 end
+if isfield(recording, 'Behavior') && ~isempty(recording.Behavior) && ...
+        ~isempty(animal_names)
+    behavior_animals = local_behavior_animals(recording.Behavior);
+    if ~all(ismember(lower(string(animal_names(1:2))), ...
+            lower(string(behavior_animals))))
+        error('DeltaSex:FolderBehaviorMismatch', ...
+            ['Folder-order animals {%s, %s} are not both present in the ' ...
+             'behavior actors for MI structure element %d. Refusing this ' ...
+             'identity mapping.'], animal_names{1}, animal_names{2}, session_n);
+    end
+end
+end
+
+function animals = local_behavior_animals(behavior)
+animals = strings(0, 1);
+if istable(behavior) && ismember('Animal', ...
+        behavior.Properties.VariableNames)
+    animals = string(behavior.Animal);
+elseif isstruct(behavior) && isfield(behavior, 'Animal')
+    animals = string({behavior.Animal});
+end
+animals = strtrim(animals(:));
+animals = animals(animals ~= "" & ...
+    ~strcmpi(animals, "Session_structure") & ...
+    ~strcmpi(animals, "Reversal"));
+animals = unique(animals, 'stable');
 end
 
 function sex = local_sex(animal, female_animals)

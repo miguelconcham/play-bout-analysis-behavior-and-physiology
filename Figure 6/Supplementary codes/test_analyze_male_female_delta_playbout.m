@@ -73,6 +73,21 @@ assert(isequal(legacy_results.session_animal_responses.Animal, ...
     results.session_animal_responses.DeltaSignalSlot), ...
     'Companion animal_names did not restore legacy signal identities.');
 
+folder_root = tempname;
+mkdir(folder_root);
+folder_cleanup = onCleanup(@() local_remove_folder(folder_root)); %#ok<NASGU>
+mkdir(fullfile(folder_root, 'C1 Single 0001'));
+mkdir(fullfile(folder_root, 'C1 Dual 0002'));
+mkdir(fullfile(folder_root, 'PD1 Single 0003'));
+folder_options = options;
+folder_options.two_animals_folder = folder_root;
+folder_results = Analyze_male_female_delta_playbout( ...
+    legacy_structure([2 1 3]), tempdir, folder_options);
+expected_folder_order = results.session_animal_responses.Animal([3 4 1 2 5 6]);
+assert(isequal(folder_results.session_animal_responses.Animal, ...
+    expected_folder_order), ...
+    'Ordered TWO ANIMALS folders did not restore legacy identities.');
+
 fprintf('test_analyze_male_female_delta_playbout passed.\n');
 end
 
@@ -88,4 +103,15 @@ recording.session_name = session_name;
 recording.animal_names = animal_names;
 recording.psth_time = time;
 recording.psth_zscored = psth;
+recording.Behavior = table( ...
+    [string(animal_names(:)); "Session_structure"], ...
+    [0; 0; 0], [1; 1; 1], [1; 1; 1], ...
+    ["Pounce"; "Pounce"; "Partners session"], ...
+    'VariableNames', {'Animal', 'Start', 'End', 'Length', 'Type'});
+end
+
+function local_remove_folder(folder)
+if exist(folder, 'dir') == 7
+    rmdir(folder, 's');
+end
 end
