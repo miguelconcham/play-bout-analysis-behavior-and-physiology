@@ -1122,21 +1122,17 @@ if isempty(coefficients)
     fprintf(file_id, 'No model coefficients available.\n');
     return
 end
-names = coefficients.Properties.RowNames;
-if isempty(names)
-    names = cellstr("coefficient_" + (1:height(coefficients))');
-end
-for row = 1:height(coefficients)
+[names, variable_names] = local_coefficient_metadata(coefficients);
+for row = 1:size(coefficients, 1)
     fprintf(file_id, '  %s: estimate %.4g', names{row}, ...
         coefficients.Estimate(row));
-    if ismember('SE', coefficients.Properties.VariableNames)
+    if ismember('SE', variable_names)
         fprintf(file_id, ', SE %.4g', coefficients.SE(row));
     end
-    if ismember('pValue', coefficients.Properties.VariableNames)
+    if ismember('pValue', variable_names)
         fprintf(file_id, ', p %.4g', coefficients.pValue(row));
     end
-    if all(ismember({'Lower', 'Upper'}, ...
-            coefficients.Properties.VariableNames))
+    if all(ismember({'Lower', 'Upper'}, variable_names))
         fprintf(file_id, ', 95%% CI [%.4g, %.4g]', ...
             coefficients.Lower(row), coefficients.Upper(row));
     end
@@ -1151,11 +1147,31 @@ if isempty(coefficients)
     writetable(status, file_name);
     return
 end
-names = coefficients.Properties.RowNames;
-if isempty(names)
-    names = cellstr("coefficient_" + (1:height(coefficients))');
+[names, variable_names] = local_coefficient_metadata(coefficients);
+output = table(string(names(:)), 'VariableNames', {'Term'});
+for variable_n = 1:numel(variable_names)
+    variable = variable_names{variable_n};
+    output.(variable) = coefficients.(variable);
 end
-output = addvars(coefficients, string(names), 'Before', 1, ...
-    'NewVariableNames', 'Term');
 writetable(output, file_name);
+end
+
+function [names, variable_names] = local_coefficient_metadata(coefficients)
+% LinearMixedModel.Coefficients is a table in newer MATLAB releases and a
+% Statistics Toolbox dataset in older ones.
+if istable(coefficients)
+    names = coefficients.Properties.RowNames;
+    variable_names = coefficients.Properties.VariableNames;
+elseif isa(coefficients, 'dataset')
+    names = coefficients.Properties.ObsNames;
+    variable_names = coefficients.Properties.VarNames;
+else
+    names = {};
+    variable_names = fieldnames(coefficients);
+end
+if isempty(names)
+    names = cellstr("coefficient_" + (1:size(coefficients, 1))');
+end
+names = cellstr(string(names(:)));
+variable_names = cellstr(string(variable_names(:)));
 end
