@@ -38,6 +38,8 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 %                   mi_structure, or the mi_structure array itself.
 %   output_folder - output directory.
 %   options.animal_names_file - companion MAT file used by older structs.
+%   options.saving_folder     - statistics/results and, by default, figures.
+%   options.figure_folder     - optional separate figure destination.
 %   options.make_figure        - true by default.
 %   options.write_outputs      - true by default.
 %   options.fit_models         - true by default.
@@ -65,6 +67,14 @@ if nargin < 3
 end
 options = local_options(options, mi_source, default_names_file, ...
     default_two_animals_folder, datasets_two_animals_folder);
+if ~isempty(options.saving_folder)
+    output_folder = char(options.saving_folder);
+end
+if isempty(options.figure_folder)
+    figure_folder = output_folder;
+else
+    figure_folder = char(options.figure_folder);
+end
 
 [mi_structure, companion_names, source_description] = ...
     local_load_source(mi_source, options.animal_names_file, ...
@@ -207,10 +217,15 @@ results.window_table = window_table;
 results.female_animals = female_animals;
 results.colors = struct('female_teal', [0.00 0.62 0.45], ...
     'male_orange', [0.90 0.62 0.00]);
+results.saving_folder = string(output_folder);
+results.figure_folder = string(figure_folder);
 
 if options.write_outputs
     if exist(output_folder, 'dir') ~= 7
         mkdir(output_folder);
+    end
+    if options.make_figure && exist(figure_folder, 'dir') ~= 7
+        mkdir(figure_folder);
     end
     writetable(response_table, fullfile(output_folder, ...
         'delta_response_by_session_animal.csv'));
@@ -238,12 +253,19 @@ if options.make_figure
     figure(figure_handle);
     drawnow;
     if options.write_outputs
-        savefig(figure_handle, fullfile(output_folder, ...
+        savefig(figure_handle, fullfile(figure_folder, ...
             'male_female_delta_playbout_psth.fig'));
-        exportgraphics(figure_handle, fullfile(output_folder, ...
-            'male_female_delta_playbout_psth.png'), 'Resolution', 300);
-        print(figure_handle, '-vector', '-dsvg', fullfile(output_folder, ...
+        if exist('exportgraphics', 'file') == 2
+            exportgraphics(figure_handle, fullfile(figure_folder, ...
+                'male_female_delta_playbout_psth.png'), 'Resolution', 300);
+        else
+            print(figure_handle, fullfile(figure_folder, ...
+                'male_female_delta_playbout_psth.png'), '-dpng', '-r300');
+        end
+        print(figure_handle, '-vector', '-dsvg', fullfile(figure_folder, ...
             'male_female_delta_playbout_psth.svg'));
+        print(figure_handle, fullfile(figure_folder, ...
+            'male_female_delta_playbout_psth.jpg'), '-djpeg', '-r300');
     end
     results.figure = figure_handle;
 end
@@ -258,7 +280,10 @@ fprintf('Plotted baseline-window means: female %.3g, male %.3g\n', ...
 fprintf('Primary model: %s\n', response_model_type);
 local_print_primary_inference(primary_inference);
 if options.write_outputs
-    fprintf('Outputs: %s\n', output_folder);
+    fprintf('Statistics and results: %s\n', output_folder);
+    if options.make_figure
+        fprintf('Figures (FIG, SVG, JPG, PNG): %s\n', figure_folder);
+    end
 end
 end
 
@@ -295,7 +320,8 @@ end
 function options = local_options(options, mi_source, default_names_file, ...
     default_two_animals_folder, datasets_two_animals_folder)
 defaults = struct('animal_names_file', '', 'two_animals_folder', '', ...
-    'make_figure', true, 'write_outputs', true, 'fit_models', true);
+    'saving_folder', '', 'figure_folder', '', 'make_figure', true, ...
+    'write_outputs', true, 'fit_models', true);
 names = fieldnames(defaults);
 for k = 1:numel(names)
     if ~isfield(options, names{k}) || isempty(options.(names{k}))
