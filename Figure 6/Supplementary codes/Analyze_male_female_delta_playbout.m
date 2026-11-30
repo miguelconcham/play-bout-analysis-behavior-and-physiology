@@ -159,10 +159,17 @@ if ~any(valid_response)
         'No session-by-animal observation has a finite delta response.');
 end
 
-[animal_table, animal_curves] = local_pool_by_animal( ...
-    response_table, session_curves);
+[session_curves, session_baseline_means] = local_center_curve_rows( ...
+    session_curves, plot_time, baseline_window);
+if any(abs(session_baseline_means(isfinite(session_baseline_means))) > 1e-10)
+    error('DeltaSex:SessionBaselineCentering', ...
+        'At least one session PSTH baseline mean is not numerically zero.');
+end
+
+[animal_table, animal_curves, animal_baseline_means] = local_pool_by_animal( ...
+    response_table, session_curves, plot_time, baseline_window);
 [group_summary, group_curves] = local_group_summary( ...
-    animal_table, animal_curves, plot_time);
+    animal_table, animal_curves, plot_time, baseline_window);
 
 [response_model, response_coefficients, response_model_type] = ...
     local_response_model(response_table, options.fit_models);
@@ -181,9 +188,11 @@ results.normalization = ...
     "Each session-by-animal mean PSTH z-scored to its -1 to 0 s baseline";
 results.session_animal_responses = response_table;
 results.session_animal_curves = session_curves;
+results.session_baseline_means = session_baseline_means;
 results.session_animal_curve_table = curve_table;
 results.animal_responses = animal_table;
 results.animal_curves = animal_curves;
+results.animal_baseline_means = animal_baseline_means;
 results.group_summary = group_summary;
 results.group_curves = group_curves;
 results.response_model_type = response_model_type;
@@ -241,6 +250,9 @@ fprintf(['Analyzed %d session-by-animal observations from %d sessions and ' ...
     '%d animals.\n'], height(response_table), ...
     numel(unique(response_table.Session)), height(animal_table));
 disp(group_summary);
+fprintf('Plotted baseline-window means: female %.3g, male %.3g\n', ...
+    results.group_curves.female.baseline_mean, ...
+    results.group_curves.male.baseline_mean);
 fprintf('Primary model: %s\n', response_model_type);
 if options.write_outputs
     fprintf('Outputs: %s\n', output_folder);
@@ -262,6 +274,19 @@ normalized = bsxfun(@rdivide, normalized, baseline_sd);
 % numerically centered after division as well.
 residual = mean(normalized(:, baseline), 2, 'omitnan');
 normalized = bsxfun(@minus, normalized, residual);
+end
+
+function [centered, baseline_means] = local_center_curve_rows( ...
+    curves, time, baseline_window)
+baseline = time >= baseline_window(1) & time < baseline_window(2);
+baseline_means = mean(curves(:, baseline), 2, 'omitnan');
+centered = bsxfun(@minus, curves, baseline_means);
+% A second pass removes floating-point residuals and makes the saved check
+% values describe the centered curves rather than the incoming offsets.
+residual = mean(centered(:, baseline), 2, 'omitnan');
+centered = bsxfun(@minus, centered, residual);
+baseline_means = mean(centered(:, baseline), 2, 'omitnan');
+baseline_means(abs(baseline_means) < 1e-12) = 0;
 end
 
 function options = local_options(options, mi_source, default_names_file, ...
@@ -732,8 +757,8 @@ response_table = table('Size', [0 9], ...
     'BaselineMean', 'PostMean', 'PostMinusBaseline', 'Observation'});
 end
 
-function [animal_table, animal_curves] = local_pool_by_animal( ...
-    response_table, session_curves)
+function [animal_table, animal_curves, baseline_means] = local_pool_by_animal( ...
+    response_table, session_curves, time, baseline_window)
 animals = unique(response_table.Animal, 'stable');
 animal_table = table('Size', [numel(animals) 7], ...
     'VariableTypes', {'string', 'string', 'double', 'double', 'double', ...
@@ -755,10 +780,12 @@ for animal_n = 1:numel(animals)
         mean(response_table.PostMinusBaseline(use), 'omitnan');
     animal_curves(animal_n, :) = mean(session_curves(use, :), 1, 'omitnan');
 end
+[animal_curves, baseline_means] = local_center_curve_rows( ...
+    animal_curves, time, baseline_window);
 end
 
 function [summary, curves] = local_group_summary( ...
-    animal_table, animal_curves, time)
+    animal_table, animal_curves, time, baseline_window)
 sex_names = ["female"; "male"];
 summary = table('Size', [2 8], ...
     'VariableTypes', {'string', 'double', 'double', 'double', ...
@@ -782,10 +809,20 @@ for sex_n = 1:2
 
     [curve_mean, curve_lower, curve_upper] = ...
         local_pointwise_ci(animal_curves(use, :));
+    baseline = time >= baseline_window(1) & time < baseline_window(2);
+    group_baseline_mean = mean(curve_mean(baseline), 'omitnan');
+    curve_mean = curve_mean - group_baseline_mean;
+    curve_lower = curve_lower - group_baseline_mean;
+    curve_upper = curve_upper - group_baseline_mean;
+    centered_baseline_mean = mean(curve_mean(baseline), 'omitnan');
+    if abs(centered_baseline_mean) < 1e-12
+        centered_baseline_mean = 0;
+    end
     field = char(sex_names(sex_n));
     curves.(field) = struct('time', time, 'mean', curve_mean, ...
         'lower', curve_lower, 'upper', curve_upper, ...
-        'n_animals', sum(use));
+        'n_animals', sum(use), ...
+        'baseline_mean', centered_baseline_mean);
 end
 
 female = animal_table.PostMinusBaseline(animal_table.Sex == "female");
@@ -1135,10 +1172,12 @@ fprintf(file_id, ['Each model row is one session-by-animal mean; sessions ' ...
     'are not pooled before modeling.\n\n']);
 for row = 1:height(results.group_summary)
     item = results.group_summary(row, :);
+    curve = results.group_curves.(char(item.Sex));
     fprintf(file_id, ...
-        '%s: %.4g, 95%% CI [%.4g, %.4g], n=%d animals\n', ...
+        ['%s: %.4g, 95%% CI [%.4g, %.4g], n=%d animals; ' ...
+         'plotted baseline-window mean %.4g\n'], ...
         item.Sex, item.MeanResponse, item.CILower, item.CIUpper, ...
-        item.NAnimals);
+        item.NAnimals, curve.baseline_mean);
 end
 fprintf(file_id, '\nMale - female: %.4g, descriptive 95%% CI [%.4g, %.4g]\n', ...
     results.group_summary.MaleMinusFemale(1), ...
