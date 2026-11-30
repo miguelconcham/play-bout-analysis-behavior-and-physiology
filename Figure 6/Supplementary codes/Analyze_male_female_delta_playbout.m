@@ -8,6 +8,10 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 % animals, play-bout delta-power PSTHs are averaged first. Those
 % session-by-animal means remain separate observations. The scalar response
 % is mean delta power from 0 to +1 s minus mean delta power from -1 to 0 s.
+% Signal identity follows Estimate_playbout_behavior_variables exactly:
+% delta slot 1 is the first animal code in the session-folder name and
+% delta slot 2 is the second. The focal map only assigns tracking arrays
+% (animal_pos/partner_pos); it is not used to relabel either delta signal.
 %
 % Primary model:
 %   PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)
@@ -331,6 +335,24 @@ end
 if strlength(session_name) == 0
     session_name = "session_" + session_n;
 end
+
+% The MI generator loads LFP_<first folder token> into psth_zscored(1,:,:)
+% and LFP_<second folder token> into psth_zscored(2,:,:). This is also the
+% animal_A/animal_B convention in Estimate_playbout_behavior_variables.
+% Validate saved metadata against that folder order rather than involving
+% the focal tracking map, which controls animal_pos/partner_pos only.
+folder_tokens = regexp(strtrim(char(session_name)), '\s+', 'split');
+if numel(folder_tokens) >= 2 && ~isempty(animal_names)
+    folder_animals = folder_tokens(1:2);
+    if ~all(strcmpi(folder_animals, animal_names(1:2)))
+        error('DeltaSex:SignalIdentityMismatch', ...
+            ['Delta-signal metadata {%s, %s} disagrees with session-folder ' ...
+             'order {%s, %s} for "%s". Refusing to swap identities.'], ...
+            animal_names{1}, animal_names{2}, folder_animals{1}, ...
+            folder_animals{2}, session_name);
+    end
+    animal_names = folder_animals;
+end
 end
 
 function sex = local_sex(animal, female_animals)
@@ -345,7 +367,7 @@ function response_table = local_empty_response_table()
 response_table = table('Size', [0 9], ...
     'VariableTypes', {'string', 'string', 'string', 'double', 'double', ...
     'double', 'double', 'double', 'string'}, ...
-    'VariableNames', {'Session', 'Animal', 'Sex', 'AnimalSlot', 'NBouts', ...
+    'VariableNames', {'Session', 'Animal', 'Sex', 'DeltaSignalSlot', 'NBouts', ...
     'BaselineMean', 'PostMean', 'PostMinusBaseline', 'Observation'});
 end
 
