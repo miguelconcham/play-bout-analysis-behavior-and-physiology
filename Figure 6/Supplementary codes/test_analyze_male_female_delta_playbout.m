@@ -96,6 +96,34 @@ assert(isequal(expanded_results.session_animal_responses.Animal, ...
     results.session_animal_responses.Animal), ...
     'Expanded one-line source struct was not recovered.');
 
+grouped_outer = struct([]);
+grouped_outer(1).mi_structure = legacy_structure(1:2);
+grouped_outer(2).mi_structure = legacy_structure(3);
+one_name_source = struct();
+one_name_source.mi_structure = grouped_outer;
+one_name_source.animal_names = {'C1'; 'PD1'};
+one_name_results = Analyze_male_female_delta_playbout( ...
+    one_name_source, tempdir, options);
+assert(isequal(one_name_results.session_animal_responses.Animal, ...
+    results.session_animal_responses.Animal), ...
+    'One repeated-animal name per outer group did not recover slot 2.');
+
+separate_behavior_source = struct();
+separate_behavior_source.mi_structure = ...
+    rmfield(legacy_structure, 'Behavior');
+separate_behavior_source.animal_names = {'C1'; 'C1'; 'PD1'};
+behavior_records = struct([]);
+for recording_n = 1:numel(legacy_structure)
+    behavior_records(recording_n).Behavior = ...
+        legacy_structure(recording_n).Behavior;
+end
+separate_behavior_source.behavior_structure = behavior_records;
+separate_behavior_results = Analyze_male_female_delta_playbout( ...
+    separate_behavior_source, tempdir, options);
+assert(isequal(separate_behavior_results.session_animal_responses.Animal, ...
+    results.session_animal_responses.Animal), ...
+    'Separate legacy behavior_structure did not recover slot 2.');
+
 folder_root = tempname;
 mkdir(folder_root);
 folder_cleanup = onCleanup(@() local_remove_folder(folder_root)); %#ok<NASGU>

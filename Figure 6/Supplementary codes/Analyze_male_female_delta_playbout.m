@@ -281,6 +281,7 @@ end
 function [mi_structure, companion_names, description] = ...
     local_load_source(mi_source, animal_names_file, two_animals_folder)
 companion_names = [];
+behavior_source = [];
 if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
     file_name = char(mi_source);
     if exist(file_name, 'file') ~= 2
@@ -292,6 +293,14 @@ if ischar(mi_source) || (isstring(mi_source) && isscalar(mi_source))
             '%s does not contain mi_structure.', file_name);
     end
     mi_structure = loaded.mi_structure;
+    behavior_file = fullfile(fileparts(file_name), ...
+        'behavior_structure_20bins_delta.mat');
+    if exist(behavior_file, 'file') == 2
+        loaded_behavior = load(behavior_file);
+        if isfield(loaded_behavior, 'behavior_structure')
+            behavior_source = loaded_behavior.behavior_structure;
+        end
+    end
     description = string(file_name);
 elseif isstruct(mi_source) && isfield(mi_source, 'mi_structure') && ...
         ~isfield(mi_source, 'psth_time') && ...
@@ -310,6 +319,9 @@ elseif isstruct(mi_source) && isfield(mi_source, 'mi_structure') && ...
             companion_names = reshape({mi_source.animal_names}, ...
                 size(mi_source));
         end
+    end
+    if isfield(mi_source, 'behavior_structure')
+        behavior_source = mi_source(1).behavior_structure;
     end
     description = "in-memory loaded structure";
 elseif isstruct(mi_source)
@@ -339,12 +351,60 @@ if isempty(companion_names)
 end
 [mi_structure, companion_names, was_nested] = ...
     local_flatten_legacy_mi(mi_structure, companion_names);
+mi_structure = local_attach_legacy_behavior(mi_structure, behavior_source);
 if was_nested
     description = description + " (legacy nested mi_structure)";
 end
 if isempty(companion_names) && ~isempty(two_animals_folder)
     companion_names = local_names_from_session_folders( ...
         two_animals_folder, numel(mi_structure));
+end
+end
+
+function recordings = local_attach_legacy_behavior(recordings, source)
+if isempty(source) || all(arrayfun(@(item) ...
+        isfield(item, 'Behavior') && ~isempty(item.Behavior), recordings))
+    return
+end
+tables = local_collect_behavior_tables(source);
+if numel(tables) ~= numel(recordings)
+    warning('DeltaSex:BehaviorStructureCount', ...
+        ['The separate behavior_structure contains %d behavior tables for ' ...
+         '%d MI recordings, so it cannot be used for identity recovery.'], ...
+        numel(tables), numel(recordings));
+    return
+end
+for recording_n = 1:numel(recordings)
+    if ~isfield(recordings, 'Behavior') || ...
+            isempty(recordings(recording_n).Behavior)
+        recordings(recording_n).Behavior = tables{recording_n};
+    end
+end
+end
+
+function tables = local_collect_behavior_tables(value)
+tables = {};
+if isempty(value)
+    return
+end
+if istable(value)
+    tables = {value};
+    return
+end
+if ~isstruct(value)
+    return
+end
+for item_n = 1:numel(value)
+    item = value(item_n);
+    if isfield(item, 'Behavior') && ~isempty(item.Behavior)
+        tables{end + 1, 1} = item.Behavior; %#ok<AGROW>
+    elseif isfield(item, 'behavior_structure')
+        nested = local_collect_behavior_tables(item.behavior_structure);
+        tables = [tables; nested(:)]; %#ok<AGROW>
+    elseif isfield(item, 'behavior')
+        nested = local_collect_behavior_tables(item.behavior);
+        tables = [tables; nested(:)]; %#ok<AGROW>
+    end
 end
 end
 
@@ -515,6 +575,23 @@ if isempty(animal_names) && ~isempty(companion_names)
         animal_names = tokens(1:2);
         if strlength(session_name) == 0
             session_name = string(strtrim(char(string(source_name))));
+        end
+    elseif numel(tokens) == 1 && ~isempty(tokens{1}) && ...
+            isfield(recording, 'Behavior') && ~isempty(recording.Behavior)
+        % Legacy animal_names files contain one repeated-animal code per
+        % outer group (for example Dual, Dual, ..., Single), not a session
+        % folder name. The MI generator used that repeated animal as delta
+        % slot 1. Recover slot 2 as the other actor in this recording.
+        repeated_animal = string(tokens{1});
+        behavior_animals = local_behavior_animals(recording.Behavior);
+        repeated_match = strcmpi(behavior_animals, repeated_animal);
+        other_animals = behavior_animals(~repeated_match);
+        if any(repeated_match) && numel(other_animals) == 1
+            animal_names = {char(repeated_animal), char(other_animals)};
+            if strlength(session_name) == 0
+                session_name = sprintf('%s %s session_%d', ...
+                    animal_names{1}, animal_names{2}, session_n);
+            end
         end
     end
 end
