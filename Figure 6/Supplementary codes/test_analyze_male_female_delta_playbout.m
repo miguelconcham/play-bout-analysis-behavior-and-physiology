@@ -73,6 +73,19 @@ assert(isequal(legacy_results.session_animal_responses.Animal, ...
     results.session_animal_responses.DeltaSignalSlot), ...
     'Companion animal_names did not restore legacy signal identities.');
 
+nested_outer = struct();
+nested_outer.mi_structure = legacy_structure;
+wrapped_names = struct();
+wrapped_names.animal_names = legacy_source.animal_names;
+nested_source = struct();
+nested_source.mi_structure = nested_outer;
+nested_source.animal_names = wrapped_names;
+nested_results = Analyze_male_female_delta_playbout( ...
+    nested_source, tempdir, options);
+assert(isequal(nested_results.session_animal_responses.Animal, ...
+    results.session_animal_responses.Animal), ...
+    'Nested legacy mi_structure or wrapped animal_names was not flattened.');
+
 folder_root = tempname;
 mkdir(folder_root);
 folder_cleanup = onCleanup(@() local_remove_folder(folder_root)); %#ok<NASGU>

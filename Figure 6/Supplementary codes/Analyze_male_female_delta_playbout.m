@@ -321,12 +321,18 @@ if ~isempty(animal_names_file)
         companion_names = names_loaded.(fields{1});
     end
 end
+companion_names = local_unwrap_animal_names(companion_names);
+if isempty(companion_names)
+    companion_names = local_names_from_caller_workspace();
+end
+[mi_structure, companion_names, was_nested] = ...
+    local_flatten_legacy_mi(mi_structure, companion_names);
+if was_nested
+    description = description + " (legacy nested mi_structure)";
+end
 if isempty(companion_names) && ~isempty(two_animals_folder)
     companion_names = local_names_from_session_folders( ...
         two_animals_folder, numel(mi_structure));
-end
-if isempty(companion_names)
-    companion_names = local_names_from_caller_workspace();
 end
 end
 
@@ -336,12 +342,110 @@ try
     has_names = evalin('base', 'exist(''animal_names'', ''var'') == 1');
     if has_names
         candidate = evalin('base', 'animal_names');
-        if iscell(candidate) || isstring(candidate) || ischar(candidate)
-            companion_names = candidate;
-        end
+        companion_names = local_unwrap_animal_names(candidate);
     end
 catch
     companion_names = [];
+end
+end
+
+function names = local_unwrap_animal_names(names)
+% LOAD can itself be assigned to a variable, producing
+% names.animal_names instead of the underlying cell array.
+while isstruct(names) && isscalar(names) && ...
+        isfield(names, 'animal_names')
+    names = names.animal_names;
+end
+if ~(isempty(names) || iscell(names) || isstring(names) || ischar(names))
+    names = [];
+end
+end
+
+function [flat, names, was_nested] = local_flatten_legacy_mi(outer, names)
+% Older result files wrap the actual recording structs one level deeper:
+% outer(k).mi_structure(j).psth_time. Flatten once so every downstream
+% access uses recording.psth_time and recording.psth_zscored.
+flat = outer;
+was_nested = false;
+if isempty(outer) || ~isstruct(outer) || ...
+        ~all(arrayfun(@(item) isfield(item, 'mi_structure'), outer)) || ...
+        any(arrayfun(@(item) isfield(item, 'psth_time'), outer))
+    return
+end
+
+counts = zeros(numel(outer), 1);
+flat = struct([]);
+for outer_n = 1:numel(outer)
+    inner = outer(outer_n).mi_structure;
+    if iscell(inner)
+        inner = [inner{:}];
+    end
+    if ~isstruct(inner) || isempty(inner)
+        error('DeltaSex:NestedStructure', ...
+            'Outer MI element %d has no usable inner mi_structure.', outer_n);
+    end
+    counts(outer_n) = numel(inner);
+    if isempty(flat)
+        flat = inner(:);
+    else
+        flat = [flat; inner(:)]; %#ok<AGROW>
+    end
+end
+was_nested = true;
+
+% A companion row can describe each already-flat recording or each outer
+% wrapper. Replicate outer rows only in the latter case.
+name_rows = local_name_row_count(names);
+if name_rows == numel(outer) && numel(flat) ~= numel(outer)
+    names = local_expand_name_rows(names, counts);
+elseif name_rows ~= 0 && name_rows ~= numel(flat)
+    warning('DeltaSex:NestedNameCount', ...
+        ['The animal_names data have %d rows, but the nested MI data ' ...
+         'contain %d recordings. Names will be recovered from session ' ...
+         'folders if available.'], name_rows, numel(flat));
+    names = [];
+end
+
+% Handle an additional wrapper level without changing already-flat files.
+if all(arrayfun(@(item) isfield(item, 'mi_structure'), flat)) && ...
+        ~any(arrayfun(@(item) isfield(item, 'psth_time'), flat))
+    [flat, names] = local_flatten_legacy_mi(flat, names);
+end
+end
+
+function n = local_name_row_count(names)
+if isempty(names)
+    n = 0;
+elseif ischar(names)
+    n = size(names, 1);
+else
+    n = size(names, 1);
+end
+end
+
+function expanded = local_expand_name_rows(names, counts)
+if iscell(names)
+    expanded = cell(sum(counts), size(names, 2));
+elseif isstring(names)
+    expanded = strings(sum(counts), size(names, 2));
+elseif ischar(names)
+    expanded = strings(sum(counts), 1);
+else
+    expanded = [];
+    return
+end
+next_row = 1;
+for row = 1:numel(counts)
+    target = next_row:(next_row + counts(row) - 1);
+    if iscell(names)
+        expanded(target, :) = repmat(names(row, :), counts(row), 1);
+    elseif isstring(names)
+        expanded(target, :) = repmat(names(row, :), counts(row), 1);
+    else
+        expanded(target, 1) = repmat(string(strtrim(names(row, :))), ...
+            counts(row), 1);
+    end
+    next_row = target(end) + 1;
 end
 end
 
