@@ -73,6 +73,7 @@ Figure 2 supporting code: use **`Figure 2/Supporting codes/`**. Earlier copies l
 | Early / late / sustained pounce responses (entrained) | Fig 5e | (loads `delta_all_neurons_v2.mat`) | `Figure 5/Figure_5_Panel_e_v1.m` |
 | Dual-animal delta mutual information | Fig 6b–e,g–h,i | `Figure 6/Supplementary codes/Estiamte animal aynch all animals.m` | `Figure 6/Figure 6 Basic MI.m`; `Figure 6/Fig 6i.m` |
 | Dual-animal LFP cross-correlation | Fig 6f | `Figure 6/Supplementary codes/Estiamte animal aynch all animals_cross_correlograms.m` | `Figure 6/Fig 6f.m` |
+| Female versus male actor-coded play frequency inside ELAN `Partners session` intervals (overall play, Pounce, Pin, Boxing/counterattacks, and Evasion/Escape); animal-level exact permutation tests | extra | — | `Figure 6/Supplementary codes/Compare_male_female_play_behaviors.m` (check: `test_compare_male_female_play_behaviors.m`) |
 | Acute NPX: LFP × breathing phase locking | extra | `Complementary figures/Estimate_acute_phase_locking.m` | `Complementary figures/Analyze_acute_phase_locking.m` |
 | Acute NPX: call and green-window spike PSTHs | extra | `Complementary figures/Estimate_stim_call_responses.m` | outputs in `stim_call_responses_*.mat` (no Analyze yet) |
 | Firing-run parsing, per-run PPC, run ACGs | extra | `Complementary figures/Estimate_spike_train_parsing.m` | `Complementary figures/Analyze_spike_train_parsing.m` |

@@ -1,0 +1,93 @@
+function test_compare_male_female_play_behaviors()
+%TEST_COMPARE_MALE_FEMALE_PLAY_BEHAVIORS Synthetic ELAN regression test.
+
+this_folder = fileparts(mfilename('fullpath'));
+addpath(this_folder);
+data_folder = tempname;
+mkdir(data_folder);
+cleanup = onCleanup(@() local_remove_folder(data_folder)); %#ok<NASGU>
+
+local_write_session(data_folder, 'C1 Single 0001', { ...
+    'Session_structure', 'unused', 0, 60, 60, 'Partners session'; ...
+    'C1', 'unused', 5, 6, 1, 'Pounce_A'; ...
+    'C1', 'unused', 10, 11, 1, 'Evade'; ...
+    'C1', 'unused', 61, 62, 1, 'Pounce_B'; ... % outside session
+    'Single', 'unused', 20, 21, 1, 'Box'; ...
+    'Single', 'unused', 30, 31, 1, 'Pin'});
+
+local_write_session(data_folder, 'PD1 Dual 0002', { ...
+    'Session_structure', 'unused', 0, 30, 30, 'Partners session'; ...
+    'Session_structure', 'unused', 40, 70, 30, 'Partners session'; ...
+    'PD1', 'unused', 45, 46, 1, 'Escape'; ...
+    'Dual', 'unused', 5, 6, 1, 'Pounce_B'; ...
+    'Dual', 'unused', 50, 51, 1, 'CC'});
+
+bad_folder = fullfile(data_folder, 'not-a-session');
+mkdir(bad_folder);
+
+options = struct('make_figure', false, 'write_outputs', false);
+results = Compare_male_female_play_behaviors( ...
+    data_folder, fullfile(data_folder, 'output'), options);
+
+overall = results.animal_rates( ...
+    results.animal_rates.Descriptor == "Overall rough-and-tumble play", :);
+assert(height(overall) == 4, 'Expected one overall row for each animal.');
+assert(local_rate(overall, 'C1') == 2, ...
+    'C1 outside-session behavior was counted or an alias was missed.');
+assert(local_rate(overall, 'Single') == 2, ...
+    'Single Boxing/Pin events were not counted.');
+assert(local_rate(overall, 'PD1') == 1, ...
+    'PD1 rate did not use the merged one-minute exposure.');
+assert(local_rate(overall, 'Dual') == 2, ...
+    'Dual rate did not pool both partner intervals.');
+
+assert(all(overall.Sex(ismember(overall.Animal, ["C1", "PD1"])) == "female"), ...
+    'Female animal mapping is wrong.');
+assert(all(overall.Sex(ismember(overall.Animal, ["Single", "Dual"])) == "male"), ...
+    'Unlisted animals were not assigned male.');
+
+defensive = results.component_animal_rates( ...
+    results.component_animal_rates.Descriptor == "Evasion", :);
+assert(local_rate(defensive, 'C1') == 1, ...
+    'Evade was not normalized to Evasion.');
+boxing = results.component_animal_rates( ...
+    results.component_animal_rates.Descriptor == "Boxing", :);
+assert(local_rate(boxing, 'Single') == 1, ...
+    'Box was not normalized to Boxing.');
+
+assert(all(results.statistics.FemaleN == 2) && ...
+    all(results.statistics.MaleN == 2), ...
+    'Statistics did not use animals as independent units.');
+assert(all(results.statistics.Permutations == 6), ...
+    'The exact 2-of-4 sex-label assignments were not enumerated.');
+assert(numel(results.skipped_sessions) == 1, ...
+    'The malformed session folder was not reported as skipped.');
+
+fprintf('test_compare_male_female_play_behaviors passed.\n');
+end
+
+function rate = local_rate(data, animal)
+row = data.Animal == string(animal);
+assert(sum(row) == 1, 'Expected exactly one row for %s.', animal);
+rate = data.RatePerMinute(row);
+end
+
+function local_write_session(root, name, rows)
+folder = fullfile(root, name);
+mkdir(folder);
+file_name = fullfile(folder, 'ELAN synthetic.txt');
+file_id = fopen(file_name, 'w');
+assert(file_id >= 0, 'Could not create synthetic ELAN file.');
+cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
+for row_n = 1:size(rows, 1)
+    fprintf(file_id, '%s\t%s\t%.10g\t%.10g\t%.10g\t%s\n', ...
+        rows{row_n, 1}, rows{row_n, 2}, rows{row_n, 3}, ...
+        rows{row_n, 4}, rows{row_n, 5}, rows{row_n, 6});
+end
+end
+
+function local_remove_folder(folder)
+if exist(folder, 'dir') == 7
+    rmdir(folder, 's');
+end
+end
