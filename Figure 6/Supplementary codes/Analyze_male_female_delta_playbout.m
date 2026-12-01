@@ -203,6 +203,20 @@ session_baseline_means = ...
     local_window_model(response_table, options.fit_models);
 primary_inference = local_primary_sex_inference(response_coefficients);
 
+two_animal_use = response_table.Source == "two-animal";
+two_animal_response_table = response_table(two_animal_use, :);
+two_animal_session_curves = session_curves(two_animal_use, :);
+[two_animal_table, two_animal_curves, ~] = local_pool_by_animal( ...
+    two_animal_response_table, two_animal_session_curves, ...
+    plot_time, baseline_window);
+[two_animal_group_summary, ~] = local_group_summary( ...
+    two_animal_table, two_animal_curves, plot_time, baseline_window);
+[two_animal_response_model, two_animal_response_coefficients, ...
+    two_animal_response_model_type] = local_response_model( ...
+    two_animal_response_table, options.fit_models);
+two_animal_primary_inference = local_primary_sex_inference( ...
+    two_animal_response_coefficients);
+
 curve_table = local_curve_table(response_table, session_curves, plot_time);
 
 results = struct();
@@ -236,9 +250,22 @@ results.window_model_type = window_model_type;
 results.window_model = window_model;
 results.window_model_coefficients = window_coefficients;
 results.window_table = window_table;
+results.two_animal_session_responses = two_animal_response_table;
+results.two_animal_responses = two_animal_table;
+results.two_animal_group_summary = two_animal_group_summary;
+results.two_animal_response_model_type = two_animal_response_model_type;
+results.two_animal_response_model = two_animal_response_model;
+results.two_animal_response_model_coefficients = ...
+    two_animal_response_coefficients;
+results.two_animal_primary_sex_inference = two_animal_primary_inference;
 results.female_animals = female_animals;
 results.colors = struct('female_teal', [0.00 0.62 0.45], ...
-    'male_orange', [0.90 0.62 0.00]);
+    'male_orange', [0.90 0.62 0.00], ...
+    'female_by_animal', [ ...
+        0.00 0.45 0.70; ...
+        0.00 0.62 0.45; ...
+        0.80 0.47 0.65; ...
+        0.34 0.71 0.91]);
 results.saving_folder = string(output_folder);
 results.figure_folder = string(figure_folder);
 
@@ -255,6 +282,12 @@ if options.write_outputs
         'delta_response_by_animal.csv'));
     writetable(group_summary, fullfile(output_folder, ...
         'delta_response_sex_summary.csv'));
+    writetable(two_animal_response_table, fullfile(output_folder, ...
+        'delta_response_two_animals_by_session_animal.csv'));
+    writetable(two_animal_table, fullfile(output_folder, ...
+        'delta_response_two_animals_by_animal.csv'));
+    writetable(two_animal_group_summary, fullfile(output_folder, ...
+        'delta_response_two_animals_sex_summary.csv'));
     writetable(curve_table, fullfile(output_folder, ...
         'delta_psth_by_session_animal_long.csv'));
     local_write_coefficients(response_coefficients, response_model_type, ...
@@ -263,6 +296,9 @@ if options.write_outputs
     local_write_coefficients(window_coefficients, window_model_type, ...
         fullfile(output_folder, ...
         'delta_window_mixed_model_coefficients.csv'));
+    local_write_coefficients(two_animal_response_coefficients, ...
+        two_animal_response_model_type, fullfile(output_folder, ...
+        'delta_response_two_animals_mixed_model_coefficients.csv'));
     save(fullfile(output_folder, 'male_female_delta_playbout_results.mat'), ...
         'results');
     local_write_summary(fullfile(output_folder, 'result_summary.txt'), ...
@@ -301,6 +337,8 @@ fprintf('Plotted baseline-window means: female %.3g, male %.3g\n', ...
     results.group_curves.male.baseline_mean);
 fprintf('Primary model: %s\n', response_model_type);
 local_print_primary_inference(primary_inference);
+fprintf('Two-animal-only model: %s\n', two_animal_response_model_type);
+local_print_primary_inference(two_animal_primary_inference);
 if options.write_outputs
     fprintf('Statistics and results: %s\n', output_folder);
     if options.make_figure
@@ -1237,8 +1275,8 @@ sex_names = ["female", "male"];
 
 figure_handle = figure('Color', 'w', ...
     'Name', 'Male-female delta power at play onset', ...
-    'Units', 'normalized', 'OuterPosition', [0.1 0.15 0.8 0.65]);
-layout = tiledlayout(1, 2, 'TileSpacing', 'compact', 'Padding', 'compact');
+    'Units', 'normalized', 'OuterPosition', [0.03 0.15 0.94 0.65]);
+layout = tiledlayout(1, 3, 'TileSpacing', 'compact', 'Padding', 'compact');
 
 ax = nexttile(layout, 1);
 hold(ax, 'on');
@@ -1289,50 +1327,108 @@ legend(ax, 'Location', 'best', 'Box', 'off');
 box(ax, 'off');
 
 ax = nexttile(layout, 2);
+local_plot_response_scatter(ax, results.session_animal_responses, ...
+    results.animal_responses, results.group_summary, ...
+    results.primary_sex_inference, 'All recordings', results);
+
+ax = nexttile(layout, 3);
+local_plot_response_scatter(ax, results.two_animal_session_responses, ...
+    results.two_animal_responses, results.two_animal_group_summary, ...
+    results.two_animal_primary_sex_inference, ...
+    'Two-animal recordings only', results);
+
+title(layout, ['Delta response around play-bout onset; thin curves are ' ...
+    'session-by-animal means']);
+end
+
+function local_plot_response_scatter(ax, session_table, animal_table, ...
+    group_summary, inference, panel_title, results)
 hold(ax, 'on');
+sex_names = ["female", "male"];
+sex_colors = [results.colors.female_teal; results.colors.male_orange];
+female_palette = results.colors.female_by_animal;
+
 for sex_n = 1:2
     sex = sex_names(sex_n);
-    color = colors(sex_n, :);
-    session_use = results.session_animal_responses.Sex == sex;
-    session_values = results.session_animal_responses.PostMinusBaseline(session_use);
-    n_session = numel(session_values);
+    base_color = sex_colors(sex_n, :);
+    session_use = find(session_table.Sex == sex);
+    n_session = numel(session_use);
     if n_session == 1
         jitter = 0;
     else
         jitter = linspace(-0.10, 0.10, n_session)';
     end
-    scatter(ax, sex_n + jitter, session_values, 22, ...
-        color + (1 - color) * 0.45, 'filled', ...
-        'MarkerFaceAlpha', 0.7, 'HandleVisibility', 'off');
+    for point_n = 1:n_session
+        row = session_use(point_n);
+        color = local_scatter_animal_color( ...
+            session_table.Animal(row), sex, results.female_animals, ...
+            female_palette, base_color);
+        light_color = color + (1 - color) * 0.45;
+        scatter(ax, sex_n + jitter(point_n), ...
+            session_table.PostMinusBaseline(row), 22, light_color, ...
+            'filled', 'MarkerFaceAlpha', 0.7, ...
+            'HandleVisibility', 'off');
+    end
 
-    animal_use = results.animal_responses.Sex == sex;
-    animal_values = results.animal_responses.PostMinusBaseline(animal_use);
-    scatter(ax, repmat(sex_n, sum(animal_use), 1), animal_values, 48, ...
-        color, 'filled', 'MarkerEdgeColor', 'w', ...
-        'HandleVisibility', 'off');
-    summary_row = results.group_summary.Sex == sex;
-    group_mean = results.group_summary.MeanResponse(summary_row);
-    lower = results.group_summary.CILower(summary_row);
-    upper = results.group_summary.CIUpper(summary_row);
+    animal_use = find(animal_table.Sex == sex);
+    for point_n = 1:numel(animal_use)
+        row = animal_use(point_n);
+        color = local_scatter_animal_color( ...
+            animal_table.Animal(row), sex, results.female_animals, ...
+            female_palette, base_color);
+        scatter(ax, sex_n, animal_table.PostMinusBaseline(row), 48, ...
+            color, 'filled', 'MarkerEdgeColor', 'w', ...
+            'HandleVisibility', 'off');
+    end
+
+    summary_row = group_summary.Sex == sex;
+    group_mean = group_summary.MeanResponse(summary_row);
+    lower = group_summary.CILower(summary_row);
+    upper = group_summary.CIUpper(summary_row);
     if isfinite(lower) && isfinite(upper)
-        plot(ax, [sex_n sex_n], [lower upper], '-', 'Color', color, ...
+        plot(ax, [sex_n sex_n], [lower upper], '-', 'Color', base_color, ...
             'LineWidth', 2, 'HandleVisibility', 'off');
     end
     plot(ax, [sex_n - 0.18 sex_n + 0.18], [group_mean group_mean], ...
-        '-', 'Color', color * 0.70, 'LineWidth', 3, ...
+        '-', 'Color', base_color * 0.70, 'LineWidth', 3, ...
         'HandleVisibility', 'off');
 end
-yline(ax, 0, ':', 'Color', [0.35 0.35 0.35]);
+
+female_present = unique(animal_table.Animal( ...
+    animal_table.Sex == "female"), 'stable');
+for animal_n = 1:numel(female_present)
+    color = local_scatter_animal_color(female_present(animal_n), "female", ...
+        results.female_animals, female_palette, results.colors.female_teal);
+    scatter(ax, NaN, NaN, 36, color, 'filled', ...
+        'DisplayName', char(female_present(animal_n)));
+end
+if any(animal_table.Sex == "male")
+    scatter(ax, NaN, NaN, 36, results.colors.male_orange, 'filled', ...
+        'DisplayName', 'Male rats');
+end
+
+yline(ax, 0, ':', 'Color', [0.35 0.35 0.35], ...
+    'HandleVisibility', 'off');
 xlim(ax, [0.5 2.5]);
 xticks(ax, [1 2]);
 xticklabels(ax, {'Female', 'Male'});
 ylabel(ax, 'Post minus baseline delta power');
-title(ax, 'Mean response by sex');
-local_annotate_primary_inference(ax, results.primary_sex_inference);
+title(ax, panel_title);
+local_annotate_primary_inference(ax, inference);
+legend(ax, 'Location', 'best', 'Box', 'off');
 box(ax, 'off');
+end
 
-title(layout, ['Delta response around play-bout onset; thin curves are ' ...
-    'session-by-animal means']);
+function color = local_scatter_animal_color( ...
+    animal, sex, female_animals, female_palette, default_color)
+color = default_color;
+if sex ~= "female"
+    return
+end
+index = find(strcmpi(char(animal), female_animals), 1);
+if ~isempty(index) && index <= size(female_palette, 1)
+    color = female_palette(index, :);
+end
 end
 
 function limits = local_curve_limits(results)
@@ -1388,6 +1484,12 @@ fprintf(file_id, '\nMale - female: %.4g, descriptive 95%% CI [%.4g, %.4g]\n', ..
 fprintf(file_id, '\nPrimary model: %s\n', results.response_model_type);
 local_write_primary_inference(file_id, results.primary_sex_inference);
 local_print_coefficients(file_id, results.response_model_coefficients);
+fprintf(file_id, '\nTwo-animal-recordings-only model: %s\n', ...
+    results.two_animal_response_model_type);
+local_write_primary_inference(file_id, ...
+    results.two_animal_primary_sex_inference);
+local_print_coefficients(file_id, ...
+    results.two_animal_response_model_coefficients);
 fprintf(file_id, '\nBaseline/post interaction model: %s\n', ...
     results.window_model_type);
 local_print_coefficients(file_id, results.window_model_coefficients);
