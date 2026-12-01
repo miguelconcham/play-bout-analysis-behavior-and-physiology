@@ -97,11 +97,17 @@
 % low-power image, and the two means with their confidence intervals.
 % Section 4 also draws one summary of the paired high-versus-low tests
 % for the oscillatory neurons and one for the non-oscillatory neurons.
-% Each summary keeps a feature when its Holm-Sidak p is below 0.05.
+% Each summary keeps a feature when its adjusted p is below 0.05.
 % Oscillatory features are the top subplot and non-oscillatory features
 % are the bottom subplot. The bars are the high-power and low-power means
 % after z-scoring that feature across the complete pairs. Stars use that
-% Holm-Sidak p.
+% adjusted p. comparison_correction chooses the adjustment for these
+% high-versus-low tests and for the oscillatory versus non-oscillatory
+% tests. 'holm' is the default: Holm-Bonferroni. The features come from
+% the same neurons, so the tests are not independent, and Holm does not
+% assume that they are. 'holm-sidak' is the step-down Sidak adjustment
+% and assumes independence. 'bonferroni' is single-step Bonferroni.
+% 'bh' is Benjamini-Hochberg.
 % classifier_method is set just before the lock-type classifier.
 % The default is naive Bayes, LDA, and a medium Gaussian SVM.
 % 'all' adds the tree and multinomial logit. One name keeps that classifier.
@@ -149,12 +155,13 @@
 % the higher-modulation group.
 % Section 2 also draws one summary of the unpaired t-tests between those
 % two groups. The top subplot stacks the oscillatory features whose
-% Holm-Sidak p is below 0.05. The bottom subplot does the same for the
+% adjusted p is below 0.05. The bottom subplot does the same for the
 % non-oscillatory features. Each feature is two bars side by side, the
 % mean of each group, with that feature's neurons as dots and no violin.
 % Each feature is z-scored across both groups so different units share
 % the axis. The bar height is the group mean of that z-score. Stars use
-% the Holm-Sidak p: one below 0.05, two below 0.01, three below 0.001.
+% the adjusted p: one below 0.05, two below 0.01, three below 0.001.
+% comparison_correction chooses that adjustment. 'holm' is the default.
 % shown_logit is that group, strongest modulation first.
 % imagesc_osc_sum_all is the same sum-to-1 image under a plain name.
 % osc_neuron_type is its lock group. feature_table has one row per neuron.
@@ -398,6 +405,11 @@ figure_section = 2;
 % unpaired differences: oscillatory features on top, non-oscillatory
 % features below, each as two mean bars with the neurons drawn as dots.
 cluster_method = 'ward';
+% Correction for oscillatory versus non-oscillatory, and for high versus
+% low power. Set comparison_correction before this section to override it.
+if ~exist('comparison_correction', 'var') || isempty(comparison_correction)
+    comparison_correction = 'holm';
+end
 if ~exist('output_folder', 'var')
     output_folder = '';
 end
@@ -808,7 +820,8 @@ if ~isempty(shown_titles)
             end
             set(gca, 'XTick', [1 2])
             xlim([0.4 2.6])
-            p_text = comparison_p_title(cluster_stats(j).raw_p, cluster_stats(j).holm_p);
+            p_text = comparison_p_title(cluster_stats(j).raw_p, cluster_stats(j).holm_p, ...
+                two_group_correction_method());
             title({shown_titles{j}, shown_roles{j}, p_text}, 'Interpreter', 'none')
             xlabel([cluster_method_label, ' group'])
             grid on
@@ -817,7 +830,7 @@ if ~isempty(shown_titles)
         sgtitle({[cluster_method_label, ' cluster 1 is the higher modulation.'], ...
             [component_groups{g}, ' features only.'], ...
             'Black bars are means, joined to show the group difference.', ...
-            'Holm-Sidak is computed only across the panels in this figure.', ...
+            two_group_correction_note(), ...
             comparison_axis_note()})
         save_script_figure(output_folder)
     end
@@ -827,7 +840,12 @@ if ~isempty(shown_titles)
     end
     group_panels = significant_group_bars(descriptor_values, idx_cluster, ...
         shown_titles, shown_group, holm_p);
-    draw_significant_group_bars(group_panels, cluster_method_label);
+    draw_significant_group_bars(group_panels, cluster_method_label, ...
+        {'Oscillatory', 'Non-oscillatory'}, ...
+        'Unpaired t summary oscillatory versus non-oscillatory', ...
+        {['Unpaired t-test. Oscillatory neurons are ', cluster_method_label, ' cluster 1.'], ...
+        two_group_correction_keep_line(), ...
+        '* p < 0.05, ** p < 0.01, *** p < 0.001.'});
     save_script_figure(output_folder)
 end
 
@@ -950,6 +968,9 @@ n_example_neurons = 10;
 n_neurons_per_figure = 3;
 example_smooth_half_s = 0.06;
 example_skip_abs_lag_s = 0.02;
+if ~exist('comparison_correction', 'var') || isempty(comparison_correction)
+    comparison_correction = 'holm';
+end
 plot_example_neurons_only = false;
 % High versus low power figures. false draws the percentile-logit images
 % and the feature differences from the percentile features. true draws the
@@ -963,8 +984,9 @@ compare_power_on_observed_acg = false;
 % values in an area before that area enters its test. A feature enters
 % these ANOVAs when oscillatory and non-oscillatory neurons differ on
 % the high-power value, or when high and low power differ in the neurons
-% that entered the split. Each contrast uses Holm-Sidak p below 0.05
-% inside its feature family.
+% that entered the split. Each contrast uses the selected multiple-comparison
+% p below 0.05 inside its feature family. comparison_correction chooses
+% that adjustment. 'holm' is the default.
 area_comparison_areas = {'SC', 'LPAG', 'VLPAG', 'DLPAG', 'DR'};
 this_dir = fileparts(mfilename('fullpath'));
 addpath(fileparts(this_dir));
@@ -1261,7 +1283,7 @@ write_summary_section(output_folder, '4. Non-oscillatory high minus low power', 
     'The image is the high-power sum-to-1 logit minus the low-power sum-to-1 logit.', ...
     'Rows are ordered by the remaining modulation score, strongest first.', ...
     'Each lag is a paired t-test of the same non-oscillatory neurons, high power minus low power.', ...
-    'These lag tests are not part of a Holm-Sidak family.', ...
+    'These lag tests are not part of the feature-family correction.', ...
     non_lag_line))
 else
 % Observed sum-to-1 autocorrelograms, Gaussian-filtered like the examples.
@@ -1331,7 +1353,7 @@ else
         '4. Observed autocorrelogram, high minus low power', join_summary_lines( ...
         'Each group has its own difference figure. The image is high power minus low power.', ...
         'The lower panel is the mean of that paired difference.', ...
-        'Red points mark a paired t-test at uncorrected p < 0.05. These tests are not in a Holm-Sidak family.', ...
+        'Red points mark a paired t-test at uncorrected p < 0.05. These lag tests are not in the feature-family correction.', ...
         'The color range uses lags at and after 0.05 s.', ...
         observed_diff_lines))
 end
@@ -1590,7 +1612,8 @@ if ~isempty(compare_titles)
                     'MarkerFaceAlpha', 0.65, 'MarkerEdgeColor', 'none')
             end
             title({compare_titles{j}, comparison_p_title( ...
-                paired_stats(j).raw_p, paired_stats(j).holm_p)}, 'Interpreter', 'none')
+                paired_stats(j).raw_p, paired_stats(j).holm_p, ...
+                two_group_correction_method())}, 'Interpreter', 'none')
             xlim([0.4 2.6])
             set(gca, 'XTick', [1 2], 'XTickLabel', {'High power', 'Low power'})
             grid on
@@ -1602,7 +1625,7 @@ if ~isempty(compare_titles)
             compare_source, ...
             [component_groups{g}, ' features only.'], ...
             'Thin lines join one neuron. Thick bars are means and the line between them.', ...
-            'Holm-Sidak is computed only across the panels in this figure.', ...
+            two_group_correction_note(), ...
             comparison_axis_note()})
         save_script_figure(output_folder)
     end
@@ -1785,7 +1808,8 @@ n_descriptor_cols = 5;
 area_scope = ['Areas: ', strjoin(area_comparison_areas, ', '), '.'];
 area_feature_rule = ['A feature is included when oscillatory and non-oscillatory neurons ', ...
     'differ on the high-power value, or when high and low power differ in the neurons that entered the split. ', ...
-    'Each contrast uses Holm-Sidak p below 0.05 within its feature family.'];
+    'Each contrast uses ', correction_display_name(two_group_correction_method()), ...
+    ' p below 0.05 within its feature family.'];
 for g = 1:2
     area_anova = area_feature_anova(feature_table, neuron_area, ...
         area_component_names{g}, area_component_titles{g}, area_comparison_areas);
@@ -5140,7 +5164,8 @@ for g = 1:numel(component_groups)
             scatter(2 + point_offset, y_low, 12, [0 0 0], 'filled', ...
                 'MarkerFaceAlpha', 0.65, 'MarkerEdgeColor', 'none')
         end
-        title({compare_titles{j}, comparison_p_title(paired_stats(j).raw_p, paired_stats(j).holm_p)}, ...
+        title({compare_titles{j}, comparison_p_title(paired_stats(j).raw_p, ...
+            paired_stats(j).holm_p, two_group_correction_method())}, ...
             'Interpreter', 'none')
         xlim([0.4 2.6])
         set(gca, 'XTick', [1 2], 'XTickLabel', {'High power', 'Low power'})
@@ -5151,7 +5176,7 @@ for g = 1:numel(component_groups)
     end
     sgtitle({caption, [component_groups{g}, ' features only.'], ...
         'Thin lines join one neuron. Thick bars are means and the line between them.', ...
-        'Holm-Sidak is computed only across the panels in this figure.', ...
+        two_group_correction_note(), ...
         comparison_axis_note()}, 'Interpreter', 'none')
     save_script_figure(folder)
     write_summary_section(folder, [summary_title, ', ', component_groups{g}, ' features'], ...
@@ -5174,7 +5199,7 @@ panels = significant_paired_bars(high_values, low_values, titles, families, holm
 draw_significant_group_bars(panels, '', {'High power', 'Low power'}, ...
     ['Paired t summary high versus low power ', population_name], { ...
     title_line, ...
-    'Only features with Holm-Sidak p < 0.05 in that family. Bars are group means of the within-feature z-score.', ...
+    two_group_correction_keep_line(), ...
     '* p < 0.05, ** p < 0.01, *** p < 0.001.'});
 save_script_figure(folder)
 end
@@ -5864,6 +5889,7 @@ end
 
 function stats = assign_holm_by_group(stats, groups)
 labels = {'oscillatory', 'non-oscillatory'};
+method = two_group_correction_method();
 for g = 1:numel(labels)
     idx = find(strcmp(groups, labels{g}));
     if isempty(idx)
@@ -5873,7 +5899,7 @@ for g = 1:numel(labels)
     for k = 1:numel(idx)
         raw(k) = stats(idx(k)).raw_p;
     end
-    adjusted = holm_sidak_adjust(raw);
+    adjusted = adjust_comparison_p(raw, method);
     for k = 1:numel(idx)
         stats(idx(k)).holm_p = adjusted(k);
     end
@@ -5885,7 +5911,7 @@ function [kept_names, kept_titles, lines] = features_for_area_anova( ...
     feature_table, feature_table_low, osc_rows, nonosc_rows, paired_rows, names, titles)
 %FEATURES_FOR_AREA_ANOVA  Features that separate groups or power levels.
 %
-% A feature is kept when either contrast has Holm-Sidak p below 0.05
+% A feature is kept when either contrast has adjusted p below 0.05
 % inside its feature family. The group contrast is an unpaired t-test of
 % the high-power value. The power contrast is a paired t-test of high
 % versus low power in the neurons that entered the split.
@@ -5901,14 +5927,15 @@ else
     power_line = 'The low-power feature table was not available, so the power contrast was not run.';
 end
 lines = { ...
-    'A feature is kept when either contrast below has Holm-Sidak p below 0.05.', ...
+    ['A feature is kept when either contrast below has ', ...
+        correction_display_name(two_group_correction_method()), ' p below 0.05.'], ...
     'Group contrast: unpaired t-test of the high-power value, oscillatory versus non-oscillatory neurons.', ...
     'Oscillatory neurons are cluster 1. Non-oscillatory neurons entered the split and are not cluster 1.', ...
     'Neurons that did not enter the split are in neither group.', ...
     'Power contrast: paired t-test of high versus low power.', ...
     power_line, ...
     'A neuron without both power values is left out of that feature''s paired test.', ...
-    'Holm-Sidak is computed separately for each contrast, within the oscillatory features and within the non-oscillatory features.'};
+    two_group_correction_note()};
 if n == 0
     lines{end + 1} = 'No feature was available.'; %#ok<AGROW>
     return
@@ -5946,8 +5973,8 @@ for j = 1:n
         kept_titles{end + 1} = titles{j}; %#ok<AGROW>
     end
     lines{end + 1} = sprintf(['%-28s %-12s family = %-16s ', ...
-        'group t = %s   group p = %s   group Holm = %s   ', ...
-        'power t = %s   power p = %s   power Holm = %s   ', ...
+        'group t = %s   group p = %s   group adjusted = %s   ', ...
+        'power t = %s   power p = %s   power adjusted = %s   ', ...
         'n oscillatory = %g   n non-oscillatory = %g   n paired = %g'], ...
         titles{j}, decision, groups{j}, ...
         stat_num(group_stats(j).t, '%.4g'), stat_num(group_stats(j).raw_p, '%.4g'), ...
@@ -6537,38 +6564,65 @@ end
 function adjusted = holm_sidak_adjust(raw_p)
 %HOLM_SIDAK_ADJUST  Step-down Holm-Sidak adjusted p-values.
 %
-% Non-finite raw p-values stay out of the family. For the rank-r test in
-% a family of m, the Sidak value is 1 - (1 - p)^(m - r + 1). The adjusted
-% values then cannot decrease as the raw p increases, and they are capped
-% at 1. One finite p is returned unchanged.
+% Used by the ANOVA, area, and correlation families. The oscillatory
+% versus non-oscillatory tests and the high versus low power tests use
+% adjust_comparison_p instead.
 
-adjusted = nan(size(raw_p));
-usable = isfinite(raw_p);
-p = raw_p(usable);
-p = p(:);
-n_tests = numel(p);
-if n_tests == 0
+adjusted = adjust_comparison_p(raw_p, 'holm-sidak');
+end
+
+
+function method = two_group_correction_method()
+%TWO_GROUP_CORRECTION_METHOD  Correction for the two feature-family contrasts.
+
+method = 'holm';
+try
+    value = evalin('base', 'comparison_correction');
+catch
     return
 end
-p = min(max(p, 0), 1);
-[sorted_p, order] = sort(p);
-sorted_adjusted = zeros(n_tests, 1);
-running_max = 0;
-for rank = 1:n_tests
-    remaining = n_tests - rank + 1;
-    this_adjusted = 1 - (1 - sorted_p(rank)) ^ remaining;
-    if this_adjusted < running_max
-        this_adjusted = running_max;
-    end
-    if this_adjusted > 1
-        this_adjusted = 1;
-    end
-    running_max = this_adjusted;
-    sorted_adjusted(rank) = this_adjusted;
+if isempty(value)
+    return
 end
-unsorted = nan(n_tests, 1);
-unsorted(order) = sorted_adjusted;
-adjusted(usable) = unsorted;
+[~, method] = adjust_comparison_p(0, value);
+end
+
+
+function label = correction_display_name(method)
+[~, method] = adjust_comparison_p(0, method);
+switch method
+    case 'holm'
+        label = 'Holm';
+    case 'holm-sidak'
+        label = 'Holm-Sidak';
+    case 'bonferroni'
+        label = 'Bonferroni';
+    otherwise
+        label = 'Benjamini-Hochberg';
+end
+end
+
+
+function text = two_group_correction_note()
+method = two_group_correction_method();
+label = correction_display_name(method);
+switch method
+    case 'holm'
+        text = [label, ' adjusts each family. These tests share neurons, so this step-down Bonferroni correction does not assume independence.'];
+    case 'holm-sidak'
+        text = [label, ' adjusts each family. This step-down Sidak correction assumes the tests are independent.'];
+    case 'bonferroni'
+        text = [label, ' adjusts each family. This single-step correction does not assume independence.'];
+    otherwise
+        text = [label, ' adjusts each family. This controls the false-discovery rate when dependence is positive.'];
+end
+end
+
+
+function text = two_group_correction_keep_line()
+text = sprintf(['Only features with %s p < 0.05 in that family. ', ...
+    'Bars are group means of the within-feature z-score.'], ...
+    correction_display_name(two_group_correction_method()));
 end
 
 
@@ -7943,13 +7997,18 @@ end
 end
 
 
-function text = comparison_p_title(raw_p, holm_p)
-%COMPARISON_P_TITLE  Raw p and Holm-Sidak p for a comparison panel.
+function text = comparison_p_title(raw_p, holm_p, method)
+%COMPARISON_P_TITLE  Raw p and adjusted p for a comparison panel.
+if nargin < 3 || isempty(method)
+    label = 'Holm-Sidak';
+else
+    label = correction_display_name(method);
+end
 if ~isfinite(raw_p) && ~isfinite(holm_p)
     text = 'Too few neurons';
     return
 end
-text = sprintf('raw p = %.3g, Holm-Sidak p = %.3g', raw_p, holm_p);
+text = sprintf('raw p = %.3g, %s p = %.3g', raw_p, label, holm_p);
 end
 
 
@@ -10906,7 +10965,7 @@ if compare_on_observed
         'The lag difference is the Gaussian-filtered observed autocorrelogram, high power minus low power.', ...
         'Each lag is a paired t-test of the same oscillatory neurons.', ...
         'Red points on the figure mark uncorrected p < 0.05.', ...
-        'These lag tests are not part of the Holm-Sidak correction used for the feature panels.', ...
+        'These lag tests are not part of the multiple-comparison correction used for the feature panels.', ...
         lag_line};
     pair_line = ['Paired t-tests on the Gaussian-filtered observed autocorrelogram. ', ...
         'The same oscillatory neurons are compared at high and low power.'];
@@ -10919,7 +10978,7 @@ else
     difference_lines = { ...
         'Each lag is a paired t-test of the same oscillatory neurons, high power minus low power, on the percentile logit.', ...
         'Red points on the figure mark uncorrected p < 0.05.', ...
-        'These lag tests are not part of the Holm-Sidak correction used for the feature panels.', ...
+        'These lag tests are not part of the multiple-comparison correction used for the feature panels.', ...
         lag_line};
     pair_line = ['Paired t-tests on the percentile logit. ', ...
         'The same oscillatory neurons are compared at high and low power.'];
@@ -10959,6 +11018,11 @@ end
 
 
 function text = feature_comparison_report(rows, kind, population_line)
+label = correction_display_name(two_group_correction_method());
+adjusted_line = ['raw p is uncorrected. ', label, ' p is adjusted across the rows in this table.'];
+title_line = ['The panel title shows the raw p and the ', label, ' p.'];
+keep_line = ['The summary figure keeps a feature when its ', label, ' p is below 0.05.'];
+star_line = ['Stars on that figure use the ', label, ' p.'];
 if strcmp(kind, 'paired')
     if nargin < 3 || isempty(population_line)
         population_line = 'Paired t-tests. The same oscillatory neurons are compared at high and low power.';
@@ -10969,16 +11033,16 @@ if strcmp(kind, 'paired')
         'df = n - 1.', ...
         'Cohen dz = mean(high - low) / standard deviation of (high - low).', ...
         'Power is the two-sided probability of p < 0.05 if the true effect equals the observed t.', ...
-        'raw p is uncorrected. Holm-Sidak p is adjusted across the rows in this table.', ...
+        adjusted_line, ...
         'Oscillatory features and non-oscillatory features are separate tables.', ...
-        'The panel title shows the raw p and the Holm-Sidak p.', ...
-        'The summary figure keeps a feature when its Holm-Sidak p is below 0.05.', ...
+        title_line, ...
+        keep_line, ...
         'Its bars are the high-power and low-power means of the within-feature z-score, and the neurons are dots.', ...
-        'Stars on that figure use the Holm-Sidak p.', ...
+        star_line, ...
         'A blank t means fewer than two complete pairs. That row is left out of the correction.'};
     header = sprintf('%-42s %6s %12s %12s %12s %10s %8s %10s %12s %14s %8s', ...
         'Feature', 'n', 'mean high', 'mean low', 'high-low', 't', 'df', ...
-        'Cohen dz', 'raw p', 'Holm-Sidak p', 'power');
+        'Cohen dz', 'raw p', [label, ' p'], 'power');
 else
     intro = { ...
         'Unpaired equal-variance t-tests. Group 1 is the oscillatory cluster. Group 2 is the other cluster.', ...
@@ -10986,16 +11050,16 @@ else
         'df = n1 + n2 - 2.', ...
         'Cohen d = (mean 1 - mean 2) / pooled standard deviation.', ...
         'Power is the two-sided probability of p < 0.05 if the true effect equals the observed t.', ...
-        'raw p is uncorrected. Holm-Sidak p is adjusted across the rows in this table.', ...
+        adjusted_line, ...
         'Oscillatory features and non-oscillatory features are separate tables.', ...
-        'The panel title shows the raw p and the Holm-Sidak p.', ...
-        'The summary figure keeps a feature when its Holm-Sidak p is below 0.05.', ...
+        title_line, ...
+        keep_line, ...
         'Its bars are the group means of the within-feature z-score, and the neurons are dots.', ...
-        'Stars on that figure use the Holm-Sidak p.', ...
+        star_line, ...
         'A blank t means one group has fewer than two finite values. That row is left out of the correction.'};
     header = sprintf('%-42s %-22s %6s %6s %12s %12s %12s %10s %8s %10s %12s %14s %8s', ...
         'Feature', 'role', 'n1', 'n2', 'mean 1', 'mean 2', 'mean 1-2', 't', 'df', ...
-        'Cohen d', 'raw p', 'Holm-Sidak p', 'power');
+        'Cohen d', 'raw p', [label, ' p'], 'power');
 end
 lines = [intro, {header}];
 if isempty(rows)
