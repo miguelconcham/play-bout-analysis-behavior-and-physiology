@@ -11,10 +11,6 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 % Bouts are then averaged within session and animal. Those means remain
 % separate observations. The scalar response is mean delta power from
 % 0 to +1 s minus mean delta power from -1 to 0 s.
-% After averaging bouts within a session and animal, that session mean
-% PSTH is re-z-scored to its own -1 to 0 s baseline. Thus every plotted
-% and modeled session observation has one-second pre-onset mean 0 and
-% standard deviation 1, even when bouts have different missing samples.
 % Signal identity follows Estimate_playbout_behavior_variables exactly:
 % delta slot 1 is the first animal code in the session-folder name and
 % delta slot 2 is the second. The focal map only assigns tracking arrays
@@ -153,9 +149,6 @@ for session_n = 1:numel(mi_structure)
             session_mean = interp1(stored_time, session_mean, plot_time, ...
                 'linear', NaN);
         end
-        session_mean = local_baseline_zscore( ...
-            session_mean, plot_time, baseline_window);
-
         animal = string(strtrim(animal_names{animal_slot}));
         sex = local_sex(animal, female_animals);
         baseline_mean = mean(session_mean( ...
@@ -194,12 +187,10 @@ if ~any(valid_response)
         'No session-by-animal observation has a finite delta response.');
 end
 
-[session_curves, session_baseline_means] = local_center_curve_rows( ...
-    session_curves, plot_time, baseline_window);
-if any(abs(session_baseline_means(isfinite(session_baseline_means))) > 1e-10)
-    error('DeltaSex:SessionBaselineCentering', ...
-        'At least one session PSTH baseline mean is not numerically zero.');
-end
+baseline_samples = plot_time >= baseline_window(1) & ...
+    plot_time < baseline_window(2);
+session_baseline_means = ...
+    mean(session_curves(:, baseline_samples), 2, 'omitnan');
 
 [animal_table, animal_curves, animal_baseline_means] = local_pool_by_animal( ...
     response_table, session_curves, plot_time, baseline_window);
@@ -222,8 +213,7 @@ results.baseline_window = baseline_window;
 results.post_window = post_window;
 results.normalization = ...
     "Figure 2 processing: per-bout log power z-scored to -2 to 0 s, " + ...
-    "20-bin moving mean, samples at/after bout end and |z|>4 excluded; " + ...
-    "each session mean then z-scored to -1 to 0 s";
+    "20-bin moving mean, samples at/after bout end and |z|>4 excluded";
 results.processing_note = ...
     "Figure 2 files already contain mean log10 power. The legacy " + ...
     "two-animal MI file retains frequency-averaged raw power, so log10 " + ...
@@ -317,36 +307,6 @@ if options.write_outputs
         fprintf('Figures (FIG, SVG, JPG, PNG): %s\n', figure_folder);
     end
 end
-end
-
-function normalized = local_baseline_zscore(curves, time, baseline_window)
-baseline = time >= baseline_window(1) & time < baseline_window(2);
-if sum(baseline) < 2
-    error('DeltaSex:BaselineSamples', ...
-        'Fewer than two PSTH samples fall in the -1 to 0 s baseline.');
-end
-baseline_mean = mean(curves(:, baseline), 2, 'omitnan');
-baseline_sd = std(curves(:, baseline), 0, 2, 'omitnan');
-baseline_sd(~isfinite(baseline_sd) | baseline_sd <= eps) = NaN;
-normalized = bsxfun(@minus, curves, baseline_mean);
-normalized = bsxfun(@rdivide, normalized, baseline_sd);
-% Remove the tiny floating-point residual so the baseline-window mean is
-% numerically centered after division as well.
-residual = mean(normalized(:, baseline), 2, 'omitnan');
-normalized = bsxfun(@minus, normalized, residual);
-end
-
-function [centered, baseline_means] = local_center_curve_rows( ...
-    curves, time, baseline_window)
-baseline = time >= baseline_window(1) & time < baseline_window(2);
-baseline_means = mean(curves(:, baseline), 2, 'omitnan');
-centered = bsxfun(@minus, curves, baseline_means);
-% A second pass removes floating-point residuals and makes the saved check
-% values describe the centered curves rather than the incoming offsets.
-residual = mean(centered(:, baseline), 2, 'omitnan');
-centered = bsxfun(@minus, centered, residual);
-baseline_means = mean(centered(:, baseline), 2, 'omitnan');
-baseline_means(abs(baseline_means) < 1e-12) = 0;
 end
 
 function bout_lengths = local_bout_lengths(recording, n_bouts)
@@ -474,8 +434,6 @@ for item_n = 1:numel(psth_structure)
     session_mean = mean(partner_means, 1, 'omitnan');
     session_mean = interp1(stored_time, session_mean, plot_time, ...
         'linear', NaN);
-    session_mean = local_baseline_zscore( ...
-        session_mean, plot_time, baseline_window);
 
     tokens = regexp(session_name, '\s+', 'split');
     animal = string(tokens{1});
@@ -1027,8 +985,8 @@ for animal_n = 1:numel(animals)
         mean(response_table.PostMinusBaseline(use), 'omitnan');
     animal_curves(animal_n, :) = mean(session_curves(use, :), 1, 'omitnan');
 end
-[animal_curves, baseline_means] = local_center_curve_rows( ...
-    animal_curves, time, baseline_window);
+baseline = time >= baseline_window(1) & time < baseline_window(2);
+baseline_means = mean(animal_curves(:, baseline), 2, 'omitnan');
 end
 
 function [summary, curves] = local_group_summary( ...
@@ -1058,18 +1016,11 @@ for sex_n = 1:2
         local_pointwise_ci(animal_curves(use, :));
     baseline = time >= baseline_window(1) & time < baseline_window(2);
     group_baseline_mean = mean(curve_mean(baseline), 'omitnan');
-    curve_mean = curve_mean - group_baseline_mean;
-    curve_lower = curve_lower - group_baseline_mean;
-    curve_upper = curve_upper - group_baseline_mean;
-    centered_baseline_mean = mean(curve_mean(baseline), 'omitnan');
-    if abs(centered_baseline_mean) < 1e-12
-        centered_baseline_mean = 0;
-    end
     field = char(sex_names(sex_n));
     curves.(field) = struct('time', time, 'mean', curve_mean, ...
         'lower', curve_lower, 'upper', curve_upper, ...
         'n_animals', sum(use), ...
-        'baseline_mean', centered_baseline_mean);
+        'baseline_mean', group_baseline_mean);
 end
 
 female = animal_table.PostMinusBaseline(animal_table.Sex == "female");
@@ -1327,9 +1278,9 @@ yline(ax, 0, ':', 'Color', [0.35 0.35 0.35], ...
 xlim(ax, [-1 1]);
 ylim(ax, y_limits);
 xlabel(ax, 'Time from play-bout onset (s)');
-ylabel(ax, 'Delta power (z-score to -1..0 s)');
+ylabel(ax, 'Delta power (per-bout z-score)');
 title(ax, 'Play-onset delta-power PSTH');
-text(ax, -0.5, y_limits(2), 'Baseline (window mean = 0)', ...
+text(ax, -0.5, y_limits(2), 'Pre-onset', ...
     'HorizontalAlignment', 'center', ...
     'VerticalAlignment', 'top', 'Color', [0.35 0.35 0.35]);
 text(ax, 0.5, y_limits(2), 'Post-onset', 'HorizontalAlignment', 'center', ...
@@ -1415,7 +1366,7 @@ fprintf(file_id, 'Male-female delta response around play-bout onset\n');
 fprintf(file_id, 'Source: %s\n', results.source);
 fprintf(file_id, ['Processing: Figure 2 per-bout log-power z-score using ' ...
     '-2 to 0 s, 20-bin moving mean, samples at/after bout end and |z|>4 ' ...
-    'excluded; every session mean is then z-scored to -1 to 0 s.\n']);
+    'excluded. Session means are not normalized again.\n']);
 fprintf(file_id, '%s\n', char(results.processing_note));
 fprintf(file_id, ...
     'Response: mean 0 to +1 s minus mean -1 to 0 s.\n');
