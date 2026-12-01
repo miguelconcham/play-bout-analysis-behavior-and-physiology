@@ -4,7 +4,7 @@ function fig = draw_significant_group_bars(panels, method_label, group_names, fi
 % The top axes are the oscillatory features. The bottom axes are the
 % non-oscillatory features. Each feature has two adjacent mean bars.
 % The neurons are drawn first, so they sit behind the bars. There is no
-% violin. Stars are the Holm-Sidak labels stored on the panels.
+% violin. Stars are the adjusted-p labels stored on the panels.
 
 if nargin < 2 || isempty(method_label)
     method_label = 'cluster';
@@ -49,7 +49,7 @@ titles = panel.titles;
 n = numel(titles);
 if n == 0
     axis off
-    text(0.5, 0.5, [panel.family, ' features: no Holm-Sidak p below 0.05.'], ...
+    text(0.5, 0.5, [panel.family, ' features: no adjusted p below 0.05.'], ...
         'Units', 'normalized', 'HorizontalAlignment', 'center', ...
         'Interpreter', 'none')
     return
