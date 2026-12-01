@@ -17,8 +17,14 @@ function results = Compare_male_female_play_behaviors(datasets_two, output_folde
 %                                  Escape, CB, CD
 %   Play initiation:              Pounce (Pounce_A/B are merged)
 %   Pinning:                      Pin
-%   Boxing/counterattacking:      Boxing, CC, CB, CD
+%   Boxing/counterattacking:      Boxing plus derived Counterattack events
 %   Defensive evasion:            Evasion, Escape
+%
+% A Counterattack is an active event (Chasing, Pounce_A/Pounce_B,
+% CB/darting, or CD/approaching) whose actor differs from the actor of the
+% immediately preceding active event in the same Partners session. Evasion
+% and Escape are not active events and are ignored when finding that
+% preceding event.
 %
 % Each animal is the independent unit. Counts and exposure are first
 % pooled across that animal's sessions, and sex labels are then compared
@@ -74,12 +80,12 @@ descriptor_types = { ...
     {'Pounce', 'CC', 'Boxing', 'Evasion', 'Pin', 'Escape', 'CB', 'CD'}; ...
     {'Pounce'}; ...
     {'Pin'}; ...
-    {'Boxing', 'CC', 'CB', 'CD'}; ...
+    {'Boxing', 'Counterattack'}; ...
     {'Evasion', 'Escape'}};
 expected_direction = { ...
     'male higher'; 'male higher'; 'male higher'; 'male higher'; 'female higher'};
 component_types = {'Pounce', 'CC', 'Boxing', 'Evasion', 'Pin', ...
-    'Escape', 'CB', 'CD'};
+    'Escape', 'CB', 'CD', 'Counterattack'};
 
 session_table = local_empty_frequency_table();
 component_table = local_empty_frequency_table();
@@ -111,6 +117,9 @@ for session_n = 1:numel(entries)
             " (no Partners session interval)"; %#ok<AGROW>
         continue
     end
+    counterattack_rows = local_counterattack_rows( ...
+        behavior, in_play_session_from_windows(behavior, partner_windows), ...
+        partner_windows);
     partner_windows = local_merge_windows(partner_windows);
     exposure_minutes = sum(partner_windows(:, 2) - partner_windows(:, 1)) / 60;
     if ~isfinite(exposure_minutes) || exposure_minutes <= 0
@@ -119,12 +128,7 @@ for session_n = 1:numel(entries)
         continue
     end
 
-    in_play_session = false(height(behavior), 1);
-    for window_n = 1:size(partner_windows, 1)
-        in_play_session = in_play_session | ...
-            (behavior.Start >= partner_windows(window_n, 1) & ...
-             behavior.End <= partner_windows(window_n, 2));
-    end
+    in_play_session = in_play_session_from_windows(behavior, partner_windows);
 
     for animal_n = 1:2
         animal = animals{animal_n};
@@ -132,16 +136,25 @@ for session_n = 1:numel(entries)
         actor_rows = in_play_session & strcmpi(behavior.Animal, animal);
 
         for descriptor_n = 1:numel(descriptor_names)
-            count = sum(actor_rows & ismember(behavior.Type2, ...
-                descriptor_types{descriptor_n}));
+            if any(strcmp(descriptor_types{descriptor_n}, 'Counterattack'))
+                count = sum(actor_rows & strcmp(behavior.Type2, 'Boxing')) + ...
+                    sum(actor_rows & counterattack_rows);
+            else
+                count = sum(actor_rows & ismember(behavior.Type2, ...
+                    descriptor_types{descriptor_n}));
+            end
             row = local_frequency_row(session_name, animal, sex, ...
                 descriptor_names{descriptor_n}, count, exposure_minutes);
             session_table = [session_table; row]; %#ok<AGROW>
         end
 
         for component_n = 1:numel(component_types)
-            count = sum(actor_rows & strcmp(behavior.Type2, ...
-                component_types{component_n}));
+            if strcmp(component_types{component_n}, 'Counterattack')
+                count = sum(actor_rows & counterattack_rows);
+            else
+                count = sum(actor_rows & strcmp(behavior.Type2, ...
+                    component_types{component_n}));
+            end
             row = local_frequency_row(session_name, animal, sex, ...
                 component_types{component_n}, count, exposure_minutes);
             component_table = [component_table; row]; %#ok<AGROW>
@@ -174,6 +187,9 @@ if options.include_figure2_males
                 " (no Partners session interval)"; %#ok<AGROW>
             continue
         end
+        counterattack_rows = local_counterattack_rows( ...
+            behavior, in_play_session_from_windows(behavior, partner_windows), ...
+            partner_windows);
         partner_windows = local_merge_windows(partner_windows);
         exposure_minutes = ...
             sum(partner_windows(:, 2) - partner_windows(:, 1)) / 60;
@@ -182,23 +198,27 @@ if options.include_figure2_males
                 " (non-positive Partners session duration)"; %#ok<AGROW>
             continue
         end
-        in_play_session = false(height(behavior), 1);
-        for window_n = 1:size(partner_windows, 1)
-            in_play_session = in_play_session | ...
-                (behavior.Start >= partner_windows(window_n, 1) & ...
-                 behavior.End <= partner_windows(window_n, 2));
-        end
+        in_play_session = in_play_session_from_windows(behavior, partner_windows);
         actor_rows = in_play_session & strcmpi(behavior.Animal, actor);
         for descriptor_n = 1:numel(descriptor_names)
-            count = sum(actor_rows & ismember(behavior.Type2, ...
-                descriptor_types{descriptor_n}));
+            if any(strcmp(descriptor_types{descriptor_n}, 'Counterattack'))
+                count = sum(actor_rows & strcmp(behavior.Type2, 'Boxing')) + ...
+                    sum(actor_rows & counterattack_rows);
+            else
+                count = sum(actor_rows & ismember(behavior.Type2, ...
+                    descriptor_types{descriptor_n}));
+            end
             session_table = [session_table; local_frequency_row( ...
                 session_name, animal, 'male', descriptor_names{descriptor_n}, ...
                 count, exposure_minutes)]; %#ok<AGROW>
         end
         for component_n = 1:numel(component_types)
-            count = sum(actor_rows & strcmp(behavior.Type2, ...
-                component_types{component_n}));
+            if strcmp(component_types{component_n}, 'Counterattack')
+                count = sum(actor_rows & counterattack_rows);
+            else
+                count = sum(actor_rows & strcmp(behavior.Type2, ...
+                    component_types{component_n}));
+            end
             component_table = [component_table; local_frequency_row( ...
                 session_name, animal, 'male', component_types{component_n}, ...
                 count, exposure_minutes)]; %#ok<AGROW>
@@ -227,6 +247,11 @@ results.figure2_sessions = string(options.figure2_sessions(:));
 results.skipped_sessions = skipped_sessions;
 results.usv_note = ['Individual 50-kHz USV emitters are not identified by ' ...
     'the ELAN behavior file, so no male-female USV comparison was made.'];
+results.counterattack_definition = [ ...
+    'Counterattack: Chasing/CC, Pounce_A/Pounce_B, CB/darting, or ' ...
+    'CD/approaching by an actor after the immediately preceding active ' ...
+    'event in the same Partners session was performed by the other actor. ' ...
+    'Evasion and Escape are excluded from the active-event sequence.'];
 
 if options.write_outputs
     if exist(output_folder, 'dir') ~= 7
@@ -245,7 +270,8 @@ if options.write_outputs
     save(fullfile(output_folder, 'male_female_play_behavior_results.mat'), ...
         'results');
     local_write_summary(fullfile(output_folder, 'result_summary.txt'), ...
-        statistics, skipped_sessions, results.usv_note);
+        statistics, skipped_sessions, results.usv_note, ...
+        results.counterattack_definition);
 end
 
 if options.make_figure
@@ -314,6 +340,7 @@ behavior.Type2(ismember(behavior.Type2, {'Pounce_A', 'Pounce_B'})) = {'Pounce'};
 behavior.Type2(ismember(behavior.Type2, {'Pounce_Ai', 'Pounce_Bi'})) = {'PounceI'};
 behavior.Type2(ismember(behavior.Type2, {'Evade'})) = {'Evasion'};
 behavior.Type2(ismember(behavior.Type2, {'Box'})) = {'Boxing'};
+behavior.Type2(ismember(behavior.Type2, {'Chase'})) = {'Chasing'};
 end
 
 function text = local_text_column(value)
@@ -356,6 +383,50 @@ for k = 2:size(windows, 1)
         merged(end, 2) = max(merged(end, 2), windows(k, 2));
     else
         merged(end + 1, :) = windows(k, :); %#ok<AGROW>
+    end
+end
+end
+
+function in_session = in_play_session_from_windows(behavior, windows)
+in_session = false(height(behavior), 1);
+for window_n = 1:size(windows, 1)
+    in_session = in_session | ...
+        (behavior.Start >= windows(window_n, 1) & ...
+         behavior.End <= windows(window_n, 2));
+end
+end
+
+function counterattack = local_counterattack_rows( ...
+    behavior, in_play_session, partner_windows)
+% A counterattack is an active event by the other actor than the immediately
+% preceding active event in the same Partners session. Defensive and passive
+% rows do not enter the active-event sequence.
+active_types = {'Chasing', 'CC', 'Pounce', 'CB', 'CD', ...
+    'Darting', 'Approaching', 'PlayfulApproach'};
+active = in_play_session & ismember(behavior.Type2, active_types);
+active = active & ~cellfun(@isempty, behavior.Animal);
+counterattack = false(height(behavior), 1);
+
+for window_n = 1:size(partner_windows, 1)
+    in_window = active & ...
+        behavior.Start >= partner_windows(window_n, 1) & ...
+        behavior.End <= partner_windows(window_n, 2);
+    rows = find(in_window);
+    if numel(rows) < 2
+        continue
+    end
+    ordering = [behavior.Start(rows), behavior.End(rows), double(rows)];
+    [~, order] = sortrows(ordering, [1 2 3]);
+    rows = rows(order);
+    for event_n = 2:numel(rows)
+        previous = rows(event_n - 1);
+        current = rows(event_n);
+        occurred_after = behavior.Start(current) > behavior.Start(previous);
+        other_actor = ~strcmpi( ...
+            behavior.Animal{current}, behavior.Animal{previous});
+        if occurred_after && other_actor
+            counterattack(current) = true;
+        end
     end
 end
 end
@@ -527,6 +598,7 @@ text(0, 1, { ...
     'Rate: events / min of Partners session'; ...
     'Points: pooled rate for one animal'; ...
     'Line: group mean'; ...
+    'Counterattack: alternating active-event actor'; ...
     'Multiple testing: Holm-Bonferroni across 5 behaviors'; ...
     'USV sex comparison unavailable:'; ...
     'behavior files do not identify emitter'}, ...
@@ -550,7 +622,8 @@ plot(ax, [x - 0.16, x + 0.16], repmat(mean(values), 1, 2), ...
     '-', 'Color', color * 0.65, 'LineWidth', 2.5);
 end
 
-function local_write_summary(file_name, statistics, skipped, usv_note)
+function local_write_summary( ...
+    file_name, statistics, skipped, usv_note, counterattack_definition)
 file_id = fopen(file_name, 'w');
 if file_id < 0
     error('ComparePlaySex:SummaryFile', 'Cannot write %s.', file_name);
@@ -564,6 +637,7 @@ fprintf(file_id, ['Animal-level rates pool each animal''s counts and exposure ' 
 fprintf(file_id, ['Multiple testing: Holm-Bonferroni family-wise error ' ...
     'correction across the five predefined behavioral comparisons ' ...
     '(alpha=0.05).\n\n']);
+fprintf(file_id, '%s\n\n', counterattack_definition);
 for k = 1:height(statistics)
     fprintf(file_id, ['%s\n  female %.4g/min (n=%d), male %.4g/min (n=%d), ' ...
         ['male-female %.4g/min, exact permutation p=%.4g, Holm p=%.4g, ' ...
