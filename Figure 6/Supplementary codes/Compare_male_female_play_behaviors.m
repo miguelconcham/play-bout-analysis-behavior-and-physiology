@@ -34,23 +34,27 @@ function results = Compare_male_female_play_behaviors(datasets_two, output_folde
 %   output_folder - destination for CSV, MAT, TXT, PNG, and FIG outputs.
 %   options.make_figure   - true by default.
 %   options.write_outputs - true by default.
+%   options.include_figure2_males - include the seven single-recorded
+%       male sessions used for Figure 2 (true by default).
+%   options.behavior_backups_folder - folder containing those session TXT
+%       files.
 
+experiment_root = '\\experimentfs.home.bccn-berlin.de\experiment';
+repo_data = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
+    '\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis' ...
+    '\play bout analysis behavior and physiology\Data'];
 if nargin < 1 || isempty(datasets_two)
-    experiment_root = '\\experimentfs.home.bccn-berlin.de\experiment';
     datasets_two = fullfile(experiment_root, 'PlayNeuralData', ...
         'NPX-OPTO PLAY NMM', 'PlayBout Analysis', 'DataSets', 'TWO ANIMALS');
 end
 if nargin < 2 || isempty(output_folder)
-    repo_data = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
-        '\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis' ...
-        '\play bout analysis behavior and physiology\Data'];
     output_folder = fullfile(repo_data, 'Analysis results', ...
         'male female play behavior comparison');
 end
 if nargin < 3
     options = struct();
 end
-options = local_options(options);
+options = local_options(options, fullfile(repo_data, 'Behavior backups'));
 
 if exist(datasets_two, 'dir') ~= 7
     error('ComparePlaySex:MissingDataFolder', ...
@@ -143,6 +147,63 @@ for session_n = 1:numel(entries)
     end
 end
 
+if options.include_figure2_males
+    for session_n = 1:numel(options.figure2_sessions)
+        session_name = char(options.figure2_sessions{session_n});
+        tokens = regexp(strtrim(session_name), '\s+', 'split');
+        if numel(tokens) < 3
+            skipped_sessions(end + 1, 1) = string(session_name) + ...
+                " (Figure 2 session name has fewer than three tokens)"; %#ok<AGROW>
+            continue
+        end
+        animal = tokens{1};
+        actor = tokens{3};
+        behavior_file = fullfile(options.behavior_backups_folder, ...
+            [session_name '.txt']);
+        if exist(behavior_file, 'file') ~= 2
+            skipped_sessions(end + 1, 1) = string(session_name) + ...
+                " (Figure 2 behavior backup not found)"; %#ok<AGROW>
+            continue
+        end
+        behavior = local_read_behavior(behavior_file);
+        partner_windows = local_partner_windows(behavior);
+        if isempty(partner_windows)
+            skipped_sessions(end + 1, 1) = string(session_name) + ...
+                " (no Partners session interval)"; %#ok<AGROW>
+            continue
+        end
+        partner_windows = local_merge_windows(partner_windows);
+        exposure_minutes = ...
+            sum(partner_windows(:, 2) - partner_windows(:, 1)) / 60;
+        if ~isfinite(exposure_minutes) || exposure_minutes <= 0
+            skipped_sessions(end + 1, 1) = string(session_name) + ...
+                " (non-positive Partners session duration)"; %#ok<AGROW>
+            continue
+        end
+        in_play_session = false(height(behavior), 1);
+        for window_n = 1:size(partner_windows, 1)
+            in_play_session = in_play_session | ...
+                (behavior.Start >= partner_windows(window_n, 1) & ...
+                 behavior.End <= partner_windows(window_n, 2));
+        end
+        actor_rows = in_play_session & strcmpi(behavior.Animal, actor);
+        for descriptor_n = 1:numel(descriptor_names)
+            count = sum(actor_rows & ismember(behavior.Type2, ...
+                descriptor_types{descriptor_n}));
+            session_table = [session_table; local_frequency_row( ...
+                session_name, animal, 'male', descriptor_names{descriptor_n}, ...
+                count, exposure_minutes)]; %#ok<AGROW>
+        end
+        for component_n = 1:numel(component_types)
+            count = sum(actor_rows & strcmp(behavior.Type2, ...
+                component_types{component_n}));
+            component_table = [component_table; local_frequency_row( ...
+                session_name, animal, 'male', component_types{component_n}, ...
+                count, exposure_minutes)]; %#ok<AGROW>
+        end
+    end
+end
+
 if isempty(session_table)
     error('ComparePlaySex:NoUsableSessions', ...
         'No session had an ELAN file and a valid Partners session interval.');
@@ -160,6 +221,7 @@ results.component_session_rates = component_table;
 results.component_animal_rates = component_animal_table;
 results.statistics = statistics;
 results.female_animals = female_animals;
+results.figure2_sessions = string(options.figure2_sessions(:));
 results.skipped_sessions = skipped_sessions;
 results.usv_note = ['Individual 50-kHz USV emitters are not identified by ' ...
     'the ELAN behavior file, so no male-female USV comparison was made.'];
@@ -204,15 +266,27 @@ end
 fprintf('%s\n', results.usv_note);
 end
 
-function options = local_options(options)
-defaults = struct('make_figure', true, 'write_outputs', true);
+function options = local_options(options, default_behavior_folder)
+defaults = struct('make_figure', true, 'write_outputs', true, ...
+    'include_figure2_males', true, ...
+    'behavior_backups_folder', default_behavior_folder);
+defaults.figure2_sessions = { ...
+    'B1D1 1013 Dual'; ...
+    'B1S3 1008 Single'; ...
+    'B1S3 1009 Single'; ...
+    'B2S2 1110 Single2'; ...
+    'B2S2 1111 Single2'; ...
+    'B3D2 1130 Dual'; ...
+    'B4S2 0825 Single'};
 names = fieldnames(defaults);
 for k = 1:numel(names)
     if ~isfield(options, names{k}) || isempty(options.(names{k}))
         options.(names{k}) = defaults.(names{k});
     end
-    options.(names{k}) = logical(options.(names{k}));
 end
+options.make_figure = logical(options.make_figure);
+options.write_outputs = logical(options.write_outputs);
+options.include_figure2_males = logical(options.include_figure2_males);
 end
 
 function behavior = local_read_behavior(file_name)

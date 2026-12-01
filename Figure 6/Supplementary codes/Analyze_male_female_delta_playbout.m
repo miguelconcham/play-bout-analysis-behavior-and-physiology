@@ -5,9 +5,12 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 %
 % Loads mi_structure_20bins_delta.mat produced by
 % GENERATE_STRUCUTRE_animal_synch. For each session and each of its two
-% animals, play-bout delta-power PSTHs are averaged first. Those
-% session-by-animal means remain separate observations. The scalar response
-% is mean delta power from 0 to +1 s minus mean delta power from -1 to 0 s.
+% animals, play-bout delta-power PSTHs use the Figure 2 processing:
+% log power, per-bout z-score to -2 to 0 s, 20-bin moving mean, then
+% exclusion of samples at/after bout end and samples with |z| > 4.
+% Bouts are then averaged within session and animal. Those means remain
+% separate observations. The scalar response is mean delta power from
+% 0 to +1 s minus mean delta power from -1 to 0 s.
 % After averaging bouts within a session and animal, that session mean
 % PSTH is re-z-scored to its own -1 to 0 s baseline. Thus every plotted
 % and modeled session observation has one-second pre-onset mean 0 and
@@ -16,6 +19,9 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 % delta slot 1 is the first animal code in the session-folder name and
 % delta slot 2 is the second. The focal map only assigns tracking arrays
 % (animal_pos/partner_pos); it is not used to relabel either delta signal.
+% The seven Figure 2 single-recorded male sessions are included by default.
+% Their unique animal ID is the first session-name token (for example
+% B1S3), so repeated recording days remain linked to the same animal.
 %
 % Primary model:
 %   PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)
@@ -40,6 +46,8 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 %   options.animal_names_file - companion MAT file used by older structs.
 %   options.saving_folder     - statistics/results and, by default, figures.
 %   options.figure_folder     - optional separate figure destination.
+%   options.include_figure2_males - add the implanted males used in Fig. 2.
+%   options.figure2_results_folder - folder containing delta PSTH MAT files.
 %   options.make_figure        - true by default.
 %   options.write_outputs      - true by default.
 %   options.fit_models         - true by default.
@@ -55,6 +63,8 @@ default_two_animals_folder = fullfile(data_root, 'TWO ANIMALS');
 datasets_two_animals_folder = ['\\experimentfs.home.bccn-berlin.de\experiment' ...
     '\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis' ...
     '\DataSets\TWO ANIMALS'];
+default_figure2_results_folder = fullfile(data_root, 'Analysis results', ...
+    'psth power by frequency and behavior');
 if nargin < 1 || isempty(mi_source)
     mi_source = default_mi_file;
 end
@@ -66,7 +76,8 @@ if nargin < 3
     options = struct();
 end
 options = local_options(options, mi_source, default_names_file, ...
-    default_two_animals_folder, datasets_two_animals_folder);
+    default_two_animals_folder, datasets_two_animals_folder, ...
+    default_figure2_results_folder);
 if ~isempty(options.saving_folder)
     output_folder = char(options.saving_folder);
 end
@@ -87,6 +98,7 @@ female_animals = {'C1', 'C2', 'PD1', 'PD2'};
 analysis_window = [-1 1];
 baseline_window = [-1 0];
 post_window = [0 1];
+figure2_baseline_window = [-2 0];
 
 reference_time = double(mi_structure(1).psth_time(:)');
 keep_time = reference_time >= analysis_window(1) & ...
@@ -113,23 +125,27 @@ for session_n = 1:numel(mi_structure)
              'also set options.two_animals_folder to the raw TWO ANIMALS ' ...
              'folder.'], session_n);
     end
-    if ~isfield(recording, 'psth_zscored') || ...
+    if ~isfield(recording, 'psth_onset') || ...
             ~isfield(recording, 'psth_time')
         error('DeltaSex:MissingPSTH', ...
-            'MI structure element %d lacks psth_zscored or psth_time.', ...
+            ['MI structure element %d lacks psth_onset or psth_time. ' ...
+             'Raw bout power is required for Figure 2 processing.'], ...
             session_n);
     end
 
-    psth = double(recording.psth_zscored);
+    psth = double(recording.psth_onset);
     stored_time = double(recording.psth_time(:)');
     if size(psth, 1) < 2 || size(psth, 3) ~= numel(stored_time)
         error('DeltaSex:PSTHShape', ...
-            'Unexpected psth_zscored dimensions in element %d.', session_n);
+            'Unexpected psth_onset dimensions in element %d.', session_n);
     end
+    bout_lengths = local_bout_lengths(recording, size(psth, 2));
 
     for animal_slot = 1:2
         bout_curves = reshape(psth(animal_slot, :, :), ...
             size(psth, 2), size(psth, 3));
+        bout_curves = local_figure2_bout_processing(bout_curves, stored_time, ...
+            bout_lengths, figure2_baseline_window, true);
         session_mean = mean(bout_curves, 1, 'omitnan');
         if isequal(stored_time, reference_time)
             session_mean = session_mean(keep_time);
@@ -156,11 +172,20 @@ for session_n = 1:numel(mi_structure)
 
         response_row = table(string(session_name), animal, sex, ...
             animal_slot, size(bout_curves, 1), baseline_mean, post_mean, ...
-            response, observation, ...
+            response, observation, "two-animal", ...
             'VariableNames', response_table.Properties.VariableNames);
         response_table = [response_table; response_row]; %#ok<AGROW>
         session_curves(end + 1, :) = session_mean; %#ok<AGROW>
     end
+end
+
+if options.include_figure2_males
+    [single_table, single_curves] = local_figure2_males( ...
+        options.figure2_results_folder, options.figure2_sessions, ...
+        plot_time, baseline_window, post_window, figure2_baseline_window, ...
+        response_table.Properties.VariableNames);
+    response_table = [response_table; single_table];
+    session_curves = [session_curves; single_curves];
 end
 
 valid_response = isfinite(response_table.PostMinusBaseline);
@@ -196,7 +221,14 @@ results.analysis_window = analysis_window;
 results.baseline_window = baseline_window;
 results.post_window = post_window;
 results.normalization = ...
-    "Each session-by-animal mean PSTH z-scored to its -1 to 0 s baseline";
+    "Figure 2 processing: per-bout log power z-scored to -2 to 0 s, " + ...
+    "20-bin moving mean, samples at/after bout end and |z|>4 excluded; " + ...
+    "each session mean then z-scored to -1 to 0 s";
+results.processing_note = ...
+    "Figure 2 files already contain mean log10 power. The legacy " + ...
+    "two-animal MI file retains frequency-averaged raw power, so log10 " + ...
+    "is necessarily applied after that stored frequency average.";
+results.figure2_sessions = string(options.figure2_sessions(:));
 results.session_animal_responses = response_table;
 results.session_animal_curves = session_curves;
 results.session_baseline_means = session_baseline_means;
@@ -317,11 +349,196 @@ baseline_means = mean(centered(:, baseline), 2, 'omitnan');
 baseline_means(abs(baseline_means) < 1e-12) = 0;
 end
 
+function bout_lengths = local_bout_lengths(recording, n_bouts)
+if ~isfield(recording, 'play_bouts_table')
+    error('DeltaSex:MissingBouts', ...
+        'play_bouts_table is required to exclude samples after bout end.');
+end
+play_bouts = local_bout_times(recording.play_bouts_table);
+if size(play_bouts, 1) ~= n_bouts
+    error('DeltaSex:BoutCount', ...
+        'play_bouts_table has %d rows but the PSTH has %d bouts.', ...
+        size(play_bouts, 1), n_bouts);
+end
+bout_lengths = play_bouts(:, 2) - play_bouts(:, 1);
+end
+
+function play_bouts = local_bout_times(play_bouts)
+if istable(play_bouts)
+    play_bouts = play_bouts{:, 1:min(2, size(play_bouts, 2))};
+end
+play_bouts = double(play_bouts);
+if size(play_bouts, 2) < 2
+    error('DeltaSex:BoutShape', ...
+        'play_bouts_table must contain start and end columns.');
+end
+play_bouts = play_bouts(:, 1:2);
+end
+
+function z = local_figure2_bout_processing(onset, time, bout_lengths, ...
+    baseline_window, convert_raw_power_to_log)
+% Match the Figure 2 delta PSTH: log power, per-bout -2..0 s z-score,
+% 20-bin moving mean, exclusion after bout end, and |z| <= 4.
+onset = double(onset);
+if convert_raw_power_to_log
+    onset(onset <= 0) = NaN;
+    onset = log10(onset);
+end
+baseline = time > baseline_window(1) & time < baseline_window(2);
+if ~any(baseline)
+    error('DeltaSex:Figure2Baseline', ...
+        'The PSTH does not cover the Figure 2 baseline (%.1f, %.1f) s.', ...
+        baseline_window(1), baseline_window(2));
+end
+mu = mean(onset(:, baseline), 2, 'omitnan');
+sd = std(onset(:, baseline), 0, 2, 'omitnan');
+sd(~isfinite(sd) | sd == 0) = NaN;
+z = bsxfun(@rdivide, bsxfun(@minus, onset, mu), sd);
+z = movmean(z, 20, 2);
+for bout_n = 1:size(z, 1)
+    z(bout_n, time >= bout_lengths(bout_n)) = NaN;
+end
+z(abs(z) > 4) = NaN;
+end
+
+function [response_table, session_curves] = local_figure2_males( ...
+    results_folder, requested_sessions, plot_time, baseline_window, ...
+    post_window, figure2_baseline_window, variable_names)
+response_table = local_empty_response_table();
+session_curves = zeros(0, numel(plot_time));
+psth_file = fullfile(results_folder, 'psth_structure_delta_updated.mat');
+names_file = fullfile(results_folder, 'animal_names_delta_updated.mat');
+if exist(psth_file, 'file') ~= 2 || exist(names_file, 'file') ~= 2
+    warning('DeltaSex:MissingFigure2Inputs', ...
+        ['Figure 2 males were not added because the required files were not ' ...
+         'found in %s.'], results_folder);
+    return
+end
+loaded_psth = load(psth_file, 'psth_structure');
+loaded_names = load(names_file, 'animal_names');
+if ~isfield(loaded_psth, 'psth_structure') || ...
+        ~isfield(loaded_names, 'animal_names')
+    error('DeltaSex:Figure2Variables', ...
+        'Figure 2 MAT files must contain psth_structure and animal_names.');
+end
+psth_structure = loaded_psth.psth_structure;
+animal_names = loaded_names.animal_names;
+if numel(psth_structure) ~= size(animal_names, 1)
+    error('DeltaSex:Figure2Names', ...
+        'Figure 2 animal_names and psth_structure sizes differ.');
+end
+requested_sessions = cellstr(string(requested_sessions(:)));
+found_sessions = cell(0, 1);
+
+for item_n = 1:numel(psth_structure)
+    session_name = strtrim(char(string(animal_names{item_n, 1})));
+    electrode = animal_names{item_n, 2};
+    if iscell(electrode)
+        electrode = electrode{1};
+    end
+    if ischar(electrode) || (isstring(electrode) && isscalar(electrode))
+        electrode = str2double(char(electrode));
+    end
+    if ~any(strcmp(session_name, requested_sessions)) || ...
+            ~isequal(double(electrode), 1)
+        continue
+    end
+    found_sessions{end + 1, 1} = session_name; %#ok<AGROW>
+    recording = psth_structure(item_n);
+    onset = double(recording.play_bout_onset);
+    if isempty(onset)
+        continue
+    end
+    bin_size = double(recording.wind_length - recording.wind_overlap);
+    stored_time = double(recording.hist_range(1)) + ...
+        (0:size(onset, 2) - 1) * bin_size;
+    play_bouts = local_bout_times(recording.play_bouts_table);
+    bout_lengths = local_bout_lengths(recording, size(onset, 1));
+    partner = local_figure2_partner_indices(recording, play_bouts);
+    keep_bouts = partner == 1 | partner == 2;
+    onset = onset(keep_bouts, :);
+    bout_lengths = bout_lengths(keep_bouts);
+    partner = partner(keep_bouts);
+    if isempty(onset)
+        continue
+    end
+    bout_curves = local_figure2_bout_processing(onset, stored_time, ...
+        bout_lengths, figure2_baseline_window, false);
+    partner_means = nan(2, size(bout_curves, 2));
+    for partner_n = 1:2
+        if any(partner == partner_n)
+            partner_means(partner_n, :) = ...
+                mean(bout_curves(partner == partner_n, :), 1, 'omitnan');
+        end
+    end
+    session_mean = mean(partner_means, 1, 'omitnan');
+    session_mean = interp1(stored_time, session_mean, plot_time, ...
+        'linear', NaN);
+    session_mean = local_baseline_zscore( ...
+        session_mean, plot_time, baseline_window);
+
+    tokens = regexp(session_name, '\s+', 'split');
+    animal = string(tokens{1});
+    baseline_mean = mean(session_mean(plot_time >= baseline_window(1) & ...
+        plot_time < baseline_window(2)), 'omitnan');
+    if abs(baseline_mean) < 1e-12
+        baseline_mean = 0;
+    end
+    post_mean = mean(session_mean(plot_time >= post_window(1) & ...
+        plot_time <= post_window(2)), 'omitnan');
+    response = post_mean - baseline_mean;
+    observation = string(session_name) + "__" + animal;
+    row = table(string(session_name), animal, "male", 1, ...
+        sum(keep_bouts), baseline_mean, post_mean, response, ...
+        observation, "figure2-single-recorded", ...
+        'VariableNames', variable_names);
+    response_table = [response_table; row]; %#ok<AGROW>
+    session_curves(end + 1, :) = session_mean; %#ok<AGROW>
+end
+missing_sessions = setdiff(requested_sessions, found_sessions, 'stable');
+if ~isempty(missing_sessions)
+    warning('DeltaSex:MissingFigure2Sessions', ...
+        'Figure 2 delta PSTHs were not found for: %s', ...
+        strjoin(missing_sessions, ', '));
+end
+end
+
+function partner = local_figure2_partner_indices(recording, play_bouts)
+if ~isfield(recording, 'Behavior') || ~istable(recording.Behavior)
+    error('DeltaSex:Figure2Behavior', ...
+        'Each Figure 2 PSTH needs its stored Behavior table.');
+end
+behavior = recording.Behavior;
+session_rows = strcmpi(behavior.Animal, 'Session_structure');
+session_rows = session_rows & ~strcmpi(behavior.Type, 'Tickling');
+windows = [double(behavior.Start(session_rows)), ...
+    double(behavior.End(session_rows))];
+if isempty(windows)
+    error('DeltaSex:Figure2PartnerWindows', ...
+        'Figure 2 Behavior has no non-Tickling session windows.');
+end
+inside = play_bouts(:, 1).' >= windows(:, 1) & ...
+    play_bouts(:, 2).' < windows(:, 2);
+[~, partner] = max(inside, [], 1);
+partner = double(partner(:));
+end
+
 function options = local_options(options, mi_source, default_names_file, ...
-    default_two_animals_folder, datasets_two_animals_folder)
+    default_two_animals_folder, datasets_two_animals_folder, ...
+    default_figure2_results_folder)
 defaults = struct('animal_names_file', '', 'two_animals_folder', '', ...
     'saving_folder', '', 'figure_folder', '', 'make_figure', true, ...
-    'write_outputs', true, 'fit_models', true);
+    'write_outputs', true, 'fit_models', true, ...
+    'include_figure2_males', true, ...
+    'figure2_results_folder', default_figure2_results_folder);
+defaults.figure2_sessions = { ...
+    'B1D1 1013 Dual'; ...
+    'B1S3 1008 Single'; ...
+    'B1S3 1009 Single'; ...
+    'B2S2 1110 Single2'; ...
+    'B2S2 1111 Single2'; ...
+    'B3D2 1130 Dual'; ...
+    'B4S2 0825 Single'};
 names = fieldnames(defaults);
 for k = 1:numel(names)
     if ~isfield(options, names{k}) || isempty(options.(names{k}))
@@ -331,6 +548,7 @@ end
 options.make_figure = logical(options.make_figure);
 options.write_outputs = logical(options.write_outputs);
 options.fit_models = logical(options.fit_models);
+options.include_figure2_males = logical(options.include_figure2_males);
 
 source_has_names = isstruct(mi_source) && ...
     ((isscalar(mi_source) && isfield(mi_source, 'animal_names')) || ...
@@ -779,11 +997,11 @@ end
 end
 
 function response_table = local_empty_response_table()
-response_table = table('Size', [0 9], ...
+response_table = table('Size', [0 10], ...
     'VariableTypes', {'string', 'string', 'string', 'double', 'double', ...
-    'double', 'double', 'double', 'string'}, ...
+    'double', 'double', 'double', 'string', 'string'}, ...
     'VariableNames', {'Session', 'Animal', 'Sex', 'DeltaSignalSlot', 'NBouts', ...
-    'BaselineMean', 'PostMean', 'PostMinusBaseline', 'Observation'});
+    'BaselineMean', 'PostMean', 'PostMinusBaseline', 'Observation', 'Source'});
 end
 
 function [animal_table, animal_curves, baseline_means] = local_pool_by_animal( ...
@@ -994,9 +1212,10 @@ curve_table = table( ...
     repelem(response_table.Session, n_time), ...
     repelem(response_table.Animal, n_time), ...
     repelem(response_table.Sex, n_time), ...
+    repelem(response_table.Source, n_time), ...
     repmat(time(:), n_observations, 1), ...
     reshape(curves', [], 1), ...
-    'VariableNames', {'Session', 'Animal', 'Sex', 'Time', 'MeanDelta'});
+    'VariableNames', {'Session', 'Animal', 'Sex', 'Source', 'Time', 'MeanDelta'});
 end
 
 function [mean_value, lower, upper] = local_mean_ci(values)
@@ -1194,8 +1413,10 @@ end
 cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
 fprintf(file_id, 'Male-female delta response around play-bout onset\n');
 fprintf(file_id, 'Source: %s\n', results.source);
-fprintf(file_id, ['Normalization: every session-by-animal mean PSTH is ' ...
-    'z-scored to its own -1 to 0 s baseline.\n']);
+fprintf(file_id, ['Processing: Figure 2 per-bout log-power z-score using ' ...
+    '-2 to 0 s, 20-bin moving mean, samples at/after bout end and |z|>4 ' ...
+    'excluded; every session mean is then z-scored to -1 to 0 s.\n']);
+fprintf(file_id, '%s\n', char(results.processing_note));
 fprintf(file_id, ...
     'Response: mean 0 to +1 s minus mean -1 to 0 s.\n');
 fprintf(file_id, ['Each model row is one session-by-animal mean; sessions ' ...
