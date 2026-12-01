@@ -212,7 +212,7 @@ two_animal_session_curves = session_curves(two_animal_use, :);
 [two_animal_group_summary, ~] = local_group_summary( ...
     two_animal_table, two_animal_curves, plot_time, baseline_window);
 [two_animal_response_model, two_animal_response_coefficients, ...
-    two_animal_response_model_type] = local_response_model( ...
+    two_animal_response_model_type] = local_two_animal_response_model( ...
     two_animal_response_table, options.fit_models);
 two_animal_primary_inference = local_primary_sex_inference( ...
     two_animal_response_coefficients);
@@ -1070,6 +1070,18 @@ summary.MaleMinusFemaleCIUpper = repmat(upper, height(summary), 1);
 end
 
 function [model, coefficients, model_type] = ...
+    local_two_animal_response_model(response_table, fit_models)
+if isempty(response_table) || ...
+        any(response_table.Source ~= "two-animal")
+    error('DeltaSex:TwoAnimalModelSource', ...
+        'The two-animal-only model received non-two-animal observations.');
+end
+[model, coefficients, base_model_type] = ...
+    local_response_model(response_table, fit_models);
+model_type = "two-animal-only " + base_model_type;
+end
+
+function [model, coefficients, model_type] = ...
     local_response_model(response_table, fit_models)
 model = [];
 coefficients = table();
@@ -1329,24 +1341,38 @@ box(ax, 'off');
 ax = nexttile(layout, 2);
 local_plot_response_scatter(ax, results.session_animal_responses, ...
     results.animal_responses, results.group_summary, ...
-    results.primary_sex_inference, 'All recordings', results);
+    results.primary_sex_inference, 'All recordings', false, results);
 
 ax = nexttile(layout, 3);
 local_plot_response_scatter(ax, results.two_animal_session_responses, ...
     results.two_animal_responses, results.two_animal_group_summary, ...
     results.two_animal_primary_sex_inference, ...
-    'Two-animal recordings only', results);
+    'Two-animal recordings only (paired sessions)', true, results);
 
 title(layout, ['Delta response around play-bout onset; thin curves are ' ...
     'session-by-animal means']);
 end
 
 function local_plot_response_scatter(ax, session_table, animal_table, ...
-    group_summary, inference, panel_title, results)
+    group_summary, inference, panel_title, connect_sessions, results)
 hold(ax, 'on');
 sex_names = ["female", "male"];
 sex_colors = [results.colors.female_teal; results.colors.male_orange];
 female_palette = results.colors.female_by_animal;
+
+if connect_sessions
+    sessions = unique(session_table.Session, 'stable');
+    for session_n = 1:numel(sessions)
+        use = session_table.Session == sessions(session_n);
+        female_row = find(use & session_table.Sex == "female", 1);
+        male_row = find(use & session_table.Sex == "male", 1);
+        if ~isempty(female_row) && ~isempty(male_row)
+            plot(ax, [1 2], session_table.PostMinusBaseline( ...
+                [female_row male_row]), '-', 'Color', [0.82 0.82 0.82], ...
+                'LineWidth', 0.6, 'HandleVisibility', 'off');
+        end
+    end
+end
 
 for sex_n = 1:2
     sex = sex_names(sex_n);
