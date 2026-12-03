@@ -10,6 +10,8 @@
 %   session_paired_summary  one mean per session, within each plotted area
 %   animal_paired_summary   one mean per animal; sessions of that animal pooled
 %   paired_level_result     neuron, session-mean, and animal-mean signed-rank tests
+%                           SignedRank, SignrankZ, NNonzero, and method are included.
+%                           Level Animal is one mean per animal. This test has no t or df.
 %   neuron_count_relation   within-unit significance and effect size versus neuron count
 
 data_root = '\\experimentfs.home.bccn-berlin.de\experiment\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis\play bout analysis behavior and physiology\Data';
@@ -472,6 +474,13 @@ animal_paired_summary = vertcat(animal_blocks{:});
 paired_level_result = vertcat(level_blocks{:});
 neuron_count_relation = vertcat(relation_blocks{:});
 disp(paired_level_result)
+fprintf(['Wilcoxon signed-rank results are in paired_level_result. ' ...
+    'SignedRank is the sum of the positive ranks. SignrankZ is the normal ' ...
+    'approximation and is NaN when the exact test was used. This test has ' ...
+    'no t statistic and no degrees of freedom; NNonzero is the number of ' ...
+    'nonzero pairs. Rows with Level Animal are the test of one mean per ' ...
+    'animal. animal_paired_summary holds the same statistics for the ' ...
+    'neurons inside each animal.\n']);
 fprintf(['Filled circles are within-session or within-animal signed-rank ' ...
     'tests at p < %.2g. A signed-rank test needs several pairs before it ' ...
     'can cross that line, so significance can track neuron count even when ' ...
@@ -509,6 +518,12 @@ save(fullfile(saving_folder, ...
     'session_paired_summary', 'animal_paired_summary', ...
     'paired_level_result', 'neuron_count_relation', ...
     'analysis_parameters', '-v7.3');
+writetable(paired_level_result, fullfile(saving_folder, ...
+    'paired_level_result.csv'));
+writetable(animal_paired_summary, fullfile(saving_folder, ...
+    'animal_paired_summary.csv'));
+writetable(session_paired_summary, fullfile(saving_folder, ...
+    'session_paired_summary.csv'));
 
 %% Local functions
 function [pairs, caliper_db] = nearest_power_pairs( ...
@@ -741,17 +756,45 @@ label = sprintf('%.3g', p_value);
 end
 
 function p_value = paired_signrank_p(pre_z, play_z)
+report = paired_signrank_report(pre_z, play_z);
+p_value = report.p;
+end
+
+function report = paired_signrank_report(pre_z, play_z)
+% Wilcoxon signed-rank of paired play versus pre-play values.
+% signed_rank is the sum of the ranks of positive play-minus-pre differences.
+% z is present only for MATLAB's normal approximation. The exact test, used
+% for smaller samples, has a p-value but no z. There is no t or df.
 pre_z = pre_z(:);
 play_z = play_z(:);
 finite_pairs = isfinite(pre_z) & isfinite(play_z);
-if nnz(finite_pairs) < 1
-    p_value = NaN;
+pre_z = pre_z(finite_pairs);
+play_z = play_z(finite_pairs);
+difference = play_z - pre_z;
+report.n = numel(difference);
+report.n_positive = sum(difference > 0);
+report.n_negative = sum(difference < 0);
+report.n_nonzero = sum(difference ~= 0);
+report.p = NaN;
+report.signed_rank = NaN;
+report.z = NaN;
+report.method = "unavailable";
+if report.n < 1
     return
 end
 try
-    p_value = signrank(pre_z(finite_pairs), play_z(finite_pairs));
+    [report.p, ~, stats] = signrank(pre_z, play_z);
 catch
-    p_value = NaN;
+    return
+end
+if isstruct(stats) && isfield(stats, 'signedrank') && isfinite(stats.signedrank)
+    report.signed_rank = stats.signedrank;
+end
+if isstruct(stats) && isfield(stats, 'zval') && isfinite(stats.zval)
+    report.z = stats.zval;
+    report.method = "approximate";
+else
+    report.method = "exact";
 end
 end
 
@@ -839,7 +882,8 @@ end
 function summary = summarize_session_pairs(area_label, session_id, ...
     animal_id, pre_z, play_z, pair_alpha)
 names = {'Area','Session','AnimalID','NNeurons','PreMean','PlayMean', ...
-    'MeanDifference','SignrankP','Significant'};
+    'MeanDifference','NNonzero','SignrankP','SignedRank','SignrankZ', ...
+    'SignrankMethod','Significant'};
 session_id = string(session_id(:));
 animal_id = string(animal_id(:));
 pre_z = pre_z(:);
@@ -847,7 +891,8 @@ play_z = play_z(:);
 if isempty(session_id)
     summary = table(strings(0,1), strings(0,1), strings(0,1), ...
         zeros(0,1), zeros(0,1), zeros(0,1), zeros(0,1), zeros(0,1), ...
-        false(0,1), 'VariableNames', names);
+        zeros(0,1), zeros(0,1), zeros(0,1), strings(0,1), false(0,1), ...
+        'VariableNames', names);
     return
 end
 [group_index, group_names] = findgroups(session_id);
@@ -857,7 +902,11 @@ n_neurons = zeros(n_groups, 1);
 pre_mean = nan(n_groups, 1);
 play_mean = nan(n_groups, 1);
 mean_difference = nan(n_groups, 1);
+n_nonzero = zeros(n_groups, 1);
 signrank_p = nan(n_groups, 1);
+signed_rank = nan(n_groups, 1);
+signrank_z = nan(n_groups, 1);
+signrank_method = strings(n_groups, 1);
 significant = false(n_groups, 1);
 for gg = 1:n_groups
     in_group = group_index == gg;
@@ -868,26 +917,33 @@ for gg = 1:n_groups
     pre_mean(gg) = stats.pre_mean;
     play_mean(gg) = stats.play_mean;
     mean_difference(gg) = stats.mean_difference;
+    n_nonzero(gg) = stats.n_nonzero;
     signrank_p(gg) = stats.p_value;
+    signed_rank(gg) = stats.signed_rank;
+    signrank_z(gg) = stats.z;
+    signrank_method(gg) = stats.method;
     significant(gg) = stats.significant;
 end
 summary = table(repmat(string(area_label), n_groups, 1), ...
     string(group_names(:)), animal_out, n_neurons, pre_mean, play_mean, ...
-    mean_difference, signrank_p, significant, 'VariableNames', names);
+    mean_difference, n_nonzero, signrank_p, signed_rank, signrank_z, ...
+    signrank_method, significant, 'VariableNames', names);
 end
 
 function summary = summarize_animal_pairs(area_label, animal_id, ...
     session_id, pre_z, play_z, pair_alpha)
 names = {'Area','AnimalID','NSessions','NNeurons','PreMean','PlayMean', ...
-    'MeanDifference','SignrankP','Significant','Sessions'};
+    'MeanDifference','NNonzero','SignrankP','SignedRank','SignrankZ', ...
+    'SignrankMethod','Significant','Sessions'};
 animal_id = string(animal_id(:));
 session_id = string(session_id(:));
 pre_z = pre_z(:);
 play_z = play_z(:);
 if isempty(animal_id)
     summary = table(strings(0,1), strings(0,1), zeros(0,1), zeros(0,1), ...
-        zeros(0,1), zeros(0,1), zeros(0,1), zeros(0,1), false(0,1), ...
-        strings(0,1), 'VariableNames', names);
+        zeros(0,1), zeros(0,1), zeros(0,1), zeros(0,1), zeros(0,1), ...
+        zeros(0,1), zeros(0,1), strings(0,1), false(0,1), strings(0,1), ...
+        'VariableNames', names);
     return
 end
 [group_index, group_names] = findgroups(animal_id);
@@ -897,7 +953,11 @@ n_neurons = zeros(n_groups, 1);
 pre_mean = nan(n_groups, 1);
 play_mean = nan(n_groups, 1);
 mean_difference = nan(n_groups, 1);
+n_nonzero = zeros(n_groups, 1);
 signrank_p = nan(n_groups, 1);
+signed_rank = nan(n_groups, 1);
+signrank_z = nan(n_groups, 1);
+signrank_method = strings(n_groups, 1);
 significant = false(n_groups, 1);
 sessions = strings(n_groups, 1);
 for gg = 1:n_groups
@@ -915,13 +975,17 @@ for gg = 1:n_groups
     pre_mean(gg) = stats.pre_mean;
     play_mean(gg) = stats.play_mean;
     mean_difference(gg) = stats.mean_difference;
+    n_nonzero(gg) = stats.n_nonzero;
     signrank_p(gg) = stats.p_value;
+    signed_rank(gg) = stats.signed_rank;
+    signrank_z(gg) = stats.z;
+    signrank_method(gg) = stats.method;
     significant(gg) = stats.significant;
 end
 summary = table(repmat(string(area_label), n_groups, 1), ...
     string(group_names(:)), n_sessions, n_neurons, pre_mean, play_mean, ...
-    mean_difference, signrank_p, significant, sessions, ...
-    'VariableNames', names);
+    mean_difference, n_nonzero, signrank_p, signed_rank, signrank_z, ...
+    signrank_method, significant, sessions, 'VariableNames', names);
 end
 
 function stats = paired_group_stats(pre_values, play_values, pair_alpha)
@@ -931,18 +995,22 @@ finite = isfinite(pre_values) & isfinite(play_values);
 pre_values = pre_values(finite);
 play_values = play_values(finite);
 stats.n_neurons = numel(pre_values);
+report = paired_signrank_report(pre_values, play_values);
+stats.n_nonzero = report.n_nonzero;
+stats.p_value = report.p;
+stats.signed_rank = report.signed_rank;
+stats.z = report.z;
+stats.method = report.method;
 if stats.n_neurons == 0
     stats.pre_mean = NaN;
     stats.play_mean = NaN;
     stats.mean_difference = NaN;
-    stats.p_value = NaN;
     stats.significant = false;
     return
 end
 stats.pre_mean = mean(pre_values);
 stats.play_mean = mean(play_values);
 stats.mean_difference = mean(play_values - pre_values);
-stats.p_value = paired_signrank_p(pre_values, play_values);
 stats.significant = isfinite(stats.p_value) && stats.p_value < pair_alpha;
 end
 
@@ -968,17 +1036,14 @@ end
 
 function row = one_level_row(area_label, level_name, pre_values, ...
     play_values, n_within_significant)
-pre_values = pre_values(:);
-play_values = play_values(:);
-finite = isfinite(pre_values) & isfinite(play_values);
-pre_values = pre_values(finite);
-play_values = play_values(finite);
-difference = play_values - pre_values;
-row = table(string(area_label), string(level_name), numel(difference), ...
-    sum(difference > 0), sum(difference < 0), ...
-    paired_signrank_p(pre_values, play_values), n_within_significant, ...
+report = paired_signrank_report(pre_values, play_values);
+row = table(string(area_label), string(level_name), report.n, ...
+    report.n_positive, report.n_negative, report.n_nonzero, ...
+    report.p, report.signed_rank, report.z, string(report.method), ...
+    n_within_significant, ...
     'VariableNames', {'Area','Level','N','NPositive','NNegative', ...
-    'SignrankP','NWithinUnitSignificant'});
+    'NNonzero','SignrankP','SignedRank','SignrankZ','SignrankMethod', ...
+    'NWithinUnitSignificant'});
 end
 
 function row = one_neuron_count_relation(level_name, area_label, summary)
