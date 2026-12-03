@@ -24,6 +24,9 @@ function results = Analyze_male_female_delta_playbout(mi_source, output_folder, 
 %
 % This is a crossed mixed model: Animal accounts for repeated sessions of
 % one rat, while Session accounts for the two rats measured together.
+% Models use REML. The text report records the exact fitted formula,
+% estimation method, coefficient degrees of freedom, model-row count,
+% session-by-animal observation count, session count, and animal count.
 % A second model uses the baseline and post values directly:
 %   MeanDelta ~ Sex*Window + (1|Animal) + (1|Session) + (1|Observation)
 %
@@ -197,9 +200,11 @@ session_baseline_means = ...
 [group_summary, group_curves] = local_group_summary( ...
     animal_table, animal_curves, plot_time, baseline_window);
 
-[response_model, response_coefficients, response_model_type] = ...
+[response_model, response_coefficients, response_model_type, ...
+    response_model_metadata] = ...
     local_response_model(response_table, options.fit_models);
-[window_model, window_coefficients, window_model_type, window_table] = ...
+[window_model, window_coefficients, window_model_type, window_table, ...
+    window_model_metadata] = ...
     local_window_model(response_table, options.fit_models);
 primary_inference = local_primary_sex_inference(response_coefficients);
 
@@ -212,8 +217,9 @@ two_animal_session_curves = session_curves(two_animal_use, :);
 [two_animal_group_summary, ~] = local_group_summary( ...
     two_animal_table, two_animal_curves, plot_time, baseline_window);
 [two_animal_response_model, two_animal_response_coefficients, ...
-    two_animal_response_model_type] = local_two_animal_response_model( ...
-    two_animal_response_table, options.fit_models);
+    two_animal_response_model_type, two_animal_response_model_metadata] = ...
+    local_two_animal_response_model(two_animal_response_table, ...
+    options.fit_models);
 two_animal_primary_inference = local_primary_sex_inference( ...
     two_animal_response_coefficients);
 
@@ -245,11 +251,13 @@ results.group_curves = group_curves;
 results.response_model_type = response_model_type;
 results.response_model = response_model;
 results.response_model_coefficients = response_coefficients;
+results.response_model_metadata = response_model_metadata;
 results.primary_sex_inference = primary_inference;
 results.window_model_type = window_model_type;
 results.window_model = window_model;
 results.window_model_coefficients = window_coefficients;
 results.window_table = window_table;
+results.window_model_metadata = window_model_metadata;
 results.two_animal_session_responses = two_animal_response_table;
 results.two_animal_responses = two_animal_table;
 results.two_animal_group_summary = two_animal_group_summary;
@@ -257,6 +265,8 @@ results.two_animal_response_model_type = two_animal_response_model_type;
 results.two_animal_response_model = two_animal_response_model;
 results.two_animal_response_model_coefficients = ...
     two_animal_response_coefficients;
+results.two_animal_response_model_metadata = ...
+    two_animal_response_model_metadata;
 results.two_animal_primary_sex_inference = two_animal_primary_inference;
 results.female_animals = female_animals;
 results.colors = struct('female_teal', [0.00 0.62 0.45], ...
@@ -336,8 +346,10 @@ fprintf('Plotted baseline-window means: female %.3g, male %.3g\n', ...
     results.group_curves.female.baseline_mean, ...
     results.group_curves.male.baseline_mean);
 fprintf('Primary model: %s\n', response_model_type);
+local_write_model_metadata(1, response_model_metadata);
 local_print_primary_inference(primary_inference);
 fprintf('Two-animal-only model: %s\n', two_animal_response_model_type);
+local_write_model_metadata(1, two_animal_response_model_metadata);
 local_print_primary_inference(two_animal_primary_inference);
 if options.write_outputs
     fprintf('Statistics and results: %s\n', output_folder);
@@ -1069,27 +1081,28 @@ summary.MaleMinusFemaleCILower = repmat(lower, height(summary), 1);
 summary.MaleMinusFemaleCIUpper = repmat(upper, height(summary), 1);
 end
 
-function [model, coefficients, model_type] = ...
+function [model, coefficients, model_type, metadata] = ...
     local_two_animal_response_model(response_table, fit_models)
 if isempty(response_table) || ...
         any(response_table.Source ~= "two-animal")
     error('DeltaSex:TwoAnimalModelSource', ...
         'The two-animal-only model received non-two-animal observations.');
 end
-[model, coefficients, base_model_type] = ...
+[model, coefficients, base_model_type, metadata] = ...
     local_response_model(response_table, fit_models);
 model_type = "two-animal-only " + base_model_type;
 end
 
-function [model, coefficients, model_type] = ...
+function [model, coefficients, model_type, metadata] = ...
     local_response_model(response_table, fit_models)
 model = [];
 coefficients = table();
 model_type = "not fit";
+data = response_table(isfinite(response_table.PostMinusBaseline), :);
+metadata = local_model_metadata(data);
 if ~fit_models
     return
 end
-data = response_table(isfinite(response_table.PostMinusBaseline), :);
 if numel(unique(data.Sex)) < 2
     model_type = "not fit: only one sex";
     return
@@ -1106,6 +1119,9 @@ if exist('fitlme', 'file') == 2 && ...
             'PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)', ...
             'FitMethod', 'REML');
         model_type = "crossed LME: animal and session random intercepts";
+        metadata.Formula = ...
+            "PostMinusBaseline ~ Sex + (1|Animal) + (1|Session)";
+        metadata.EstimationMethod = "REML";
         coefficients = model.Coefficients;
         return
     catch exception
@@ -1118,6 +1134,8 @@ if exist('fitlme', 'file') == 2 && numel(unique(data.Animal)) >= 2
         model = fitlme(data, ...
             'PostMinusBaseline ~ Sex + (1|Animal)', 'FitMethod', 'REML');
         model_type = "LME fallback: animal random intercept";
+        metadata.Formula = "PostMinusBaseline ~ Sex + (1|Animal)";
+        metadata.EstimationMethod = "REML";
         coefficients = model.Coefficients;
         return
     catch exception
@@ -1128,13 +1146,15 @@ end
 if exist('fitlm', 'file') == 2
     model = fitlm(data, 'PostMinusBaseline ~ Sex');
     model_type = "linear-model fallback: repeated measures not modeled";
+    metadata.Formula = "PostMinusBaseline ~ Sex";
+    metadata.EstimationMethod = "ordinary least squares";
     coefficients = model.Coefficients;
 else
     model_type = "not fit: Statistics and Machine Learning Toolbox unavailable";
 end
 end
 
-function [model, coefficients, model_type, window_table] = ...
+function [model, coefficients, model_type, window_table, metadata] = ...
     local_window_model(response_table, fit_models)
 n = height(response_table);
 window_table = table( ...
@@ -1150,6 +1170,7 @@ window_table = window_table(isfinite(window_table.MeanDelta), :);
 model = [];
 coefficients = table();
 model_type = "not fit";
+metadata = local_model_metadata(window_table);
 if ~fit_models || numel(unique(window_table.Sex)) < 2
     return
 end
@@ -1168,6 +1189,9 @@ if exist('fitlme', 'file') == 2 && ...
             'FitMethod', 'REML');
         model_type = ['window-interaction LME: animal, session, and ' ...
             'observation random intercepts'];
+        metadata.Formula = "MeanDelta ~ Sex*Window + (1|Animal) + " + ...
+            "(1|Session) + (1|Observation)";
+        metadata.EstimationMethod = "REML";
         coefficients = model.Coefficients;
         return
     catch exception
@@ -1182,6 +1206,9 @@ if exist('fitlme', 'file') == 2 && ...
             '(1|Animal) + (1|Observation)'], 'FitMethod', 'REML');
         model_type = ['window-interaction LME fallback: animal and ' ...
             'observation random intercepts'];
+        metadata.Formula = "MeanDelta ~ Sex*Window + (1|Animal) + " + ...
+            "(1|Observation)";
+        metadata.EstimationMethod = "REML";
         coefficients = model.Coefficients;
         return
     catch exception
@@ -1196,6 +1223,9 @@ if exist('fitlme', 'file') == 2
             'FitMethod', 'REML');
         model_type = ['window-interaction LME fallback: paired ' ...
             'observation random intercept'];
+        metadata.Formula = ...
+            "MeanDelta ~ Sex*Window + (1|Observation)";
+        metadata.EstimationMethod = "REML";
         coefficients = model.Coefficients;
         return
     catch exception
@@ -1204,6 +1234,22 @@ if exist('fitlme', 'file') == 2
     end
 end
 model_type = "not fit: mixed model unavailable or all fits failed";
+end
+
+function metadata = local_model_metadata(data)
+metadata = struct( ...
+    'Formula', "", ...
+    'EstimationMethod', "", ...
+    'NModelRows', height(data), ...
+    'NSessions', numel(unique(data.Session)), ...
+    'NAnimals', numel(unique(data.Animal)), ...
+    'NSessionAnimalObservations', NaN);
+if ismember('Observation', data.Properties.VariableNames)
+    metadata.NSessionAnimalObservations = ...
+        numel(unique(data.Observation));
+else
+    metadata.NSessionAnimalObservations = height(data);
+end
 end
 
 function curve_table = local_curve_table(response_table, curves, time)
@@ -1508,23 +1554,37 @@ fprintf(file_id, '\nMale - female: %.4g, descriptive 95%% CI [%.4g, %.4g]\n', ..
     results.group_summary.MaleMinusFemaleCILower(1), ...
     results.group_summary.MaleMinusFemaleCIUpper(1));
 fprintf(file_id, '\nPrimary model: %s\n', results.response_model_type);
+local_write_model_metadata(file_id, results.response_model_metadata);
 local_write_primary_inference(file_id, results.primary_sex_inference);
 local_print_coefficients(file_id, results.response_model_coefficients);
 fprintf(file_id, '\nTwo-animal-recordings-only model: %s\n', ...
     results.two_animal_response_model_type);
+local_write_model_metadata(file_id, ...
+    results.two_animal_response_model_metadata);
 local_write_primary_inference(file_id, ...
     results.two_animal_primary_sex_inference);
 local_print_coefficients(file_id, ...
     results.two_animal_response_model_coefficients);
 fprintf(file_id, '\nBaseline/post interaction model: %s\n', ...
     results.window_model_type);
+local_write_model_metadata(file_id, results.window_model_metadata);
 local_print_coefficients(file_id, results.window_model_coefficients);
 end
 
+function local_write_model_metadata(file_id, metadata)
+fprintf(file_id, '  Formula: %s\n', char(metadata.Formula));
+fprintf(file_id, '  Estimation method: %s\n', ...
+    char(metadata.EstimationMethod));
+fprintf(file_id, ['  Model rows: %d; session-by-animal observations: %d; ' ...
+    'sessions: %d; animals: %d\n'], metadata.NModelRows, ...
+    metadata.NSessionAnimalObservations, metadata.NSessions, ...
+    metadata.NAnimals);
+end
+
 function inference = local_primary_sex_inference(coefficients)
-inference = table("", NaN, NaN, NaN, NaN, false, ...
+inference = table("", NaN, NaN, NaN, NaN, NaN, false, ...
     'VariableNames', {'Term', 'MaleMinusFemale', 'CILower', 'CIUpper', ...
-    'PValue', 'Significant'});
+    'DegreesOfFreedom', 'PValue', 'Significant'});
 if isempty(coefficients)
     return
 end
@@ -1553,6 +1613,9 @@ if all(ismember({'Lower', 'Upper'}, variable_names))
     inference.CILower = coefficients.Lower(row);
     inference.CIUpper = coefficients.Upper(row);
 end
+if ismember('DF', variable_names)
+    inference.DegreesOfFreedom = coefficients.DF(row);
+end
 if ismember('pValue', variable_names)
     inference.PValue = coefficients.pValue(row);
 end
@@ -1563,6 +1626,14 @@ end
 function local_annotate_primary_inference(ax, inference)
 if ~isfinite(inference.PValue)
     message = 'Mixed-model sex contrast unavailable';
+elseif isfinite(inference.CILower) && isfinite(inference.CIUpper) && ...
+        isfinite(inference.DegreesOfFreedom)
+    message = sprintf([ ...
+        ['LME male - female = %.3g\n95%% CI [%.3g, %.3g]\n' ...
+         'df = %.3g; p = %.3g (%s)']], ...
+        inference.MaleMinusFemale, inference.CILower, inference.CIUpper, ...
+        inference.DegreesOfFreedom, inference.PValue, ...
+        local_significance_word(inference.Significant));
 elseif isfinite(inference.CILower) && isfinite(inference.CIUpper)
     message = sprintf([ ...
         'LME male - female = %.3g\n95%% CI [%.3g, %.3g]\np = %.3g (%s)'], ...
@@ -1583,9 +1654,16 @@ if ~isfinite(inference.PValue)
     fprintf('Primary male-female significance: unavailable.\n');
     return
 end
-if isfinite(inference.CILower) && isfinite(inference.CIUpper)
+if isfinite(inference.CILower) && isfinite(inference.CIUpper) && ...
+        isfinite(inference.DegreesOfFreedom)
     fprintf(['Primary male-female contrast: estimate %.4g, 95%% CI ' ...
-        '[%.4g, %.4g], p=%.4g (%s at alpha=0.05).\n'], ...
+        '[%.4g, %.4g], df=%.4g, p=%.4g (%s at alpha=0.05).\n'], ...
+        inference.MaleMinusFemale, inference.CILower, inference.CIUpper, ...
+        inference.DegreesOfFreedom, inference.PValue, ...
+        local_significance_word(inference.Significant));
+elseif isfinite(inference.CILower) && isfinite(inference.CIUpper)
+    fprintf(['Primary male-female contrast: estimate %.4g, 95%% CI ' ...
+        '[%.4g, %.4g], df unavailable, p=%.4g (%s at alpha=0.05).\n'], ...
         inference.MaleMinusFemale, inference.CILower, inference.CIUpper, ...
         inference.PValue, local_significance_word(inference.Significant));
 else
@@ -1600,9 +1678,17 @@ if ~isfinite(inference.PValue)
     fprintf(file_id, 'Primary male-female significance unavailable.\n');
     return
 end
-if isfinite(inference.CILower) && isfinite(inference.CIUpper)
+if isfinite(inference.CILower) && isfinite(inference.CIUpper) && ...
+        isfinite(inference.DegreesOfFreedom)
     fprintf(file_id, ['Primary male-female contrast: estimate %.4g, ' ...
-        '95%% CI [%.4g, %.4g], p=%.4g (%s at alpha=0.05).\n'], ...
+        '95%% CI [%.4g, %.4g], df=%.4g, p=%.4g (%s at alpha=0.05).\n'], ...
+        inference.MaleMinusFemale, inference.CILower, inference.CIUpper, ...
+        inference.DegreesOfFreedom, inference.PValue, ...
+        local_significance_word(inference.Significant));
+elseif isfinite(inference.CILower) && isfinite(inference.CIUpper)
+    fprintf(file_id, ['Primary male-female contrast: estimate %.4g, ' ...
+        ['95%% CI [%.4g, %.4g], df unavailable, p=%.4g ' ...
+         '(%s at alpha=0.05).\n']], ...
         inference.MaleMinusFemale, inference.CILower, inference.CIUpper, ...
         inference.PValue, local_significance_word(inference.Significant));
 else
@@ -1631,6 +1717,11 @@ for row = 1:size(coefficients, 1)
         coefficients.Estimate(row));
     if ismember('SE', variable_names)
         fprintf(file_id, ', SE %.4g', coefficients.SE(row));
+    end
+    if ismember('DF', variable_names)
+        fprintf(file_id, ', df %.4g', coefficients.DF(row));
+    else
+        fprintf(file_id, ', df unavailable');
     end
     if ismember('pValue', variable_names)
         fprintf(file_id, ', p %.4g', coefficients.pValue(row));
