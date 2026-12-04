@@ -34,7 +34,9 @@
 % Gaussian-filtered observed curves.
 % Section 7 counts runs per neuron and spikes per run in DR, SC, LPAG,
 % VLPAG, and DLPAG. The lower row of each figure keeps only the runs that
-% enter the ACG shuffle. It can run after section 1.
+% enter the ACG shuffle. It also reports run-level duration quartiles,
+% ranges, mean, SD, and the number below 500 ms, and writes
+% run_duration_statistics.csv. It can run after section 1.
 %
 % Set output_folder in the workspace before running a section. That path is
 % where each figure and analysis_summary_nonosc_description.txt are written. This script does
@@ -2796,6 +2798,22 @@ if ~exist('stored', 'var') || ~isfield(stored, 'parameters')
 end
 run_areas = {'DR', 'SC', 'LPAG', 'VLPAG', 'DLPAG'};
 run_counts = collect_area_run_counts(parsing_folder, records, stored, run_areas);
+run_duration_threshold_s = 0.5;
+[run_duration_stats, run_duration_lines] = summarize_run_durations( ...
+    run_counts.all_duration, run_counts.shuffle_duration, run_areas, ...
+    run_duration_threshold_s);
+fprintf('Run-level duration statistics.\n')
+for i_line = 1:numel(run_duration_lines)
+    fprintf('  %s\n', run_duration_lines{i_line})
+end
+if ~isempty(output_folder)
+    if exist(output_folder, 'dir') ~= 7
+        mkdir(output_folder);
+    end
+    run_duration_stats_path = fullfile(output_folder, 'run_duration_statistics.csv');
+    writetable(run_duration_stats, run_duration_stats_path);
+    fprintf('Wrote %s\n', run_duration_stats_path)
+end
 fprintf('Runs per neuron, all runs.\n')
 for i_area = 1:numel(run_areas)
     fprintf('  %s: %d neurons, median %.3g runs.\n', run_areas{i_area}, ...
@@ -2839,9 +2857,14 @@ write_summary_section(output_folder, '7. Runs, spikes, and run length by area', 
     'The spike panels use that count. They are not divided by run duration.', ...
     'The run-length panels are the mean duration of each neuron, in seconds.', ...
     'A run without a finite positive duration is left out of that mean.', ...
+    'Run-level duration statistics are reported separately for all firing runs and the exact runs entering the ACG shuffle.', ...
+    'Q1, median, and Q3 use linear interpolation between sorted run durations.', ...
+    sprintf('The below-threshold count is strictly below %.0f ms; a run exactly at the threshold is not included.', ...
+        1000 * run_duration_threshold_s), ...
     'The shuffle rows keep neurons stored in the shuffle checkpoint.', ...
     'A shuffle run is a firing run with a finite autocorrelogram, plus a tail run when that tail is pooled.', ...
     run_counts.note, ...
+    run_duration_lines, ...
     area_count_summary_lines('All runs, runs per neuron', run_areas, run_counts.all_runs), ...
     area_count_summary_lines('ACG shuffle, runs per neuron', run_areas, run_counts.shuffle_runs), ...
     area_count_summary_lines('All runs, spikes per run', run_areas, run_counts.all_spikes), ...
@@ -2859,6 +2882,8 @@ counts.all_spikes = cell(1, numel(areas));
 counts.shuffle_spikes = cell(1, numel(areas));
 counts.all_length = cell(1, numel(areas));
 counts.shuffle_length = cell(1, numel(areas));
+counts.all_duration = cell(1, numel(areas));
+counts.shuffle_duration = cell(1, numel(areas));
 for i_area = 1:numel(areas)
     counts.all_runs{i_area} = zeros(0, 1);
     counts.shuffle_runs{i_area} = zeros(0, 1);
@@ -2866,6 +2891,8 @@ for i_area = 1:numel(areas)
     counts.shuffle_spikes{i_area} = zeros(0, 1);
     counts.all_length{i_area} = zeros(0, 1);
     counts.shuffle_length{i_area} = zeros(0, 1);
+    counts.all_duration{i_area} = zeros(0, 1);
+    counts.shuffle_duration{i_area} = zeros(0, 1);
 end
 counts.note = 'The parsing folder was not read.';
 if isempty(parsing_folder) || exist(parsing_folder, 'dir') ~= 7
@@ -2925,7 +2952,8 @@ for f = 1:numel(files)
             area_index = find(strcmp(areas, this_area), 1);
             this_key = neuron_keys({animal}, id_col(nn));
             [n_all, spikes_all, n_shuffle, spikes_shuffle, used_shuffle, ...
-                mean_all, mean_shuffle] = neuron_run_spike_counts(rt, this_key{1}, ...
+                mean_all, mean_shuffle, duration_all, duration_shuffle] = ...
+                neuron_run_spike_counts(rt, this_key{1}, ...
                 shuffle_keys, settings, ppc_col, already_corrected);
             if n_all < 1
                 continue
@@ -2933,6 +2961,8 @@ for f = 1:numel(files)
             n_neurons = n_neurons + 1;
             counts.all_runs{area_index}(end + 1, 1) = n_all; %#ok<AGROW>
             counts.all_spikes{area_index} = [counts.all_spikes{area_index}; spikes_all(:)]; %#ok<AGROW>
+            counts.all_duration{area_index} = ...
+                [counts.all_duration{area_index}; duration_all(:)]; %#ok<AGROW>
             if isfinite(mean_all)
                 counts.all_length{area_index}(end + 1, 1) = mean_all; %#ok<AGROW>
             end
@@ -2940,6 +2970,8 @@ for f = 1:numel(files)
                 found_shuffle{end + 1} = this_key{1}; %#ok<AGROW>
                 counts.shuffle_runs{area_index}(end + 1, 1) = n_shuffle; %#ok<AGROW>
                 counts.shuffle_spikes{area_index} = [counts.shuffle_spikes{area_index}; spikes_shuffle(:)]; %#ok<AGROW>
+                counts.shuffle_duration{area_index} = ...
+                    [counts.shuffle_duration{area_index}; duration_shuffle(:)]; %#ok<AGROW>
                 if isfinite(mean_shuffle)
                     counts.shuffle_length{area_index}(end + 1, 1) = mean_shuffle; %#ok<AGROW>
                 end
@@ -2958,7 +2990,8 @@ counts.note = sprintf(['Parsing sessions read: %d. Neurons with a finite spike c
 end
 
 
-function [n_all, spikes_all, n_shuffle, spikes_shuffle, used_shuffle, mean_all, mean_shuffle] = ...
+function [n_all, spikes_all, n_shuffle, spikes_shuffle, used_shuffle, ...
+    mean_all, mean_shuffle, duration_all, duration_shuffle] = ...
     neuron_run_spike_counts(rt, key, shuffle_keys, settings, ppc_col, already_corrected)
 spikes = double(rt.RunNumSpikes(:));
 finite_count = isfinite(spikes) & spikes >= 0;
@@ -2969,9 +3002,11 @@ end
 timed = finite_count & isfinite(duration) & duration > 0;
 n_all = nnz(finite_count);
 spikes_all = spikes(finite_count);
+duration_all = duration(timed);
 mean_all = mean_or_nan(duration(timed));
 n_shuffle = 0;
 spikes_shuffle = zeros(0, 1);
+duration_shuffle = zeros(0, 1);
 mean_shuffle = NaN;
 used_shuffle = any(strcmp(shuffle_keys, key));
 if ~used_shuffle || n_all < 1
@@ -2980,6 +3015,7 @@ end
 keep = shuffle_run_mask(rt, finite_count, settings, ppc_col, already_corrected);
 n_shuffle = nnz(keep);
 spikes_shuffle = spikes(keep);
+duration_shuffle = duration(keep & timed);
 mean_shuffle = mean_or_nan(duration(keep & timed));
 end
 
