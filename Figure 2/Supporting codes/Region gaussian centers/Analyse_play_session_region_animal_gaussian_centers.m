@@ -5,6 +5,11 @@
 % One figure per animal. Each row is a region. animals_to_plot empty
 % draws every saved animal. A region that was too short to fit is named
 % in the command window and left out of that animal's figure.
+%
+% play_session_region_gaussian_center_mixtures.mat is the figure already
+% drawn with every animal in one mixture per region. It is not read here.
+% The per-animal fits are a second file, written by the estimate script
+% from the peak table in that first file.
 
 %% Animals and regions to draw
 this_dir = fileparts(mfilename('fullpath'));
@@ -42,7 +47,16 @@ minimum_assignment_posterior = 0.5;
 %% Load the saved per-animal mixtures
 output_file = fullfile(saving_folder, ...
     'play_session_region_animal_gaussian_center_mixtures.mat');
+pooled_file = fullfile(saving_folder, ...
+    'play_session_region_gaussian_center_mixtures.mat');
 if exist(output_file, 'file') ~= 2
+    if exist(pooled_file, 'file') == 2
+        error(['The per-animal mixtures have not been fit yet. %s is ' ...
+            'the mixture with every animal together, one fit per ' ...
+            'region. Run Estimate_play_session_region_animal_gaussian_centers.m. ' ...
+            'It reads the peak table in that file and writes %s.'], ...
+            pooled_file, output_file);
+    end
     error(['No saved per-animal region mixtures at %s. Run ' ...
         'Estimate_play_session_region_animal_gaussian_centers.m first.'], ...
         output_file);
