@@ -1,12 +1,10 @@
 %% Plot_play_session_lpag_fooof_examples
-% Example FOOOF decompositions for animals with a delta component in the
-% per-animal Gaussian-center mixture.
+% Example FOOOF decompositions for animals with a fitted delta Gaussian.
 %
-% Run Estimate_play_session_lpag_spectra.m and
-% Estimate_play_session_lpag_animal_gaussian_centers.m first. By default,
-% this script uses up to four animals whose selected per-animal mixture has
-% a component centered in delta. For each animal it draws the session with
-% the highest fitted 1-4 Hz Gaussian.
+% Run Estimate_play_session_lpag_spectra.m first. By default, this script
+% searches the saved session-level FOOOF fits and uses up to four animals
+% that have a Gaussian centered in delta. For each animal it draws the
+% session with the highest fitted 1-4 Hz Gaussian.
 %
 % Each panel shows the original log10 spectrum, final aperiodic fit, full
 % FOOOF model, and every fitted Gaussian added individually to the final
@@ -34,52 +32,47 @@ if exist(spectra_file, 'file') ~= 2
     error(['No saved LPAG spectra at %s. Run ' ...
         'Estimate_play_session_lpag_spectra.m first.'], spectra_file);
 end
-if exist(mixture_file, 'file') ~= 2
-    error(['No saved animal mixtures at %s. Run ' ...
-        'Estimate_play_session_lpag_animal_gaussian_centers.m first.'], ...
-        mixture_file);
-end
-
 spectra_loaded = load(spectra_file, 'play_session_lpag_spectra');
-mixture_loaded = load(mixture_file, 'lpag_animal_gaussian_centers');
 if ~isfield(spectra_loaded, 'play_session_lpag_spectra') || ...
         isempty(spectra_loaded.play_session_lpag_spectra)
     error('The saved play_session_lpag_spectra structure is empty.');
 end
-if ~isfield(mixture_loaded, 'lpag_animal_gaussian_centers')
-    error('%s has no lpag_animal_gaussian_centers.', mixture_file);
-end
 
 spectra = spectra_loaded.play_session_lpag_spectra;
-mixture_result = mixture_loaded.lpag_animal_gaussian_centers;
-clear spectra_loaded mixture_loaded
+clear spectra_loaded
 
 spectral_method = 'Fourier';
-if isfield(mixture_result, 'spectral_method') && ...
-        ~isempty(mixture_result.spectral_method)
-    spectral_method = char(string(mixture_result.spectral_method));
+delta_band = [1 4];
+if exist(mixture_file, 'file') == 2
+    mixture_loaded = load(mixture_file, 'lpag_animal_gaussian_centers');
+    if isfield(mixture_loaded, 'lpag_animal_gaussian_centers')
+        mixture_result = mixture_loaded.lpag_animal_gaussian_centers;
+        if isfield(mixture_result, 'spectral_method') && ...
+                ~isempty(mixture_result.spectral_method)
+            spectral_method = char(string(mixture_result.spectral_method));
+        end
+        if isfield(mixture_result, 'delta_band') && ...
+                numel(mixture_result.delta_band) == 2
+            delta_band = double(mixture_result.delta_band(:).');
+        end
+    end
+    clear mixture_loaded mixture_result
 end
 method_field = lower(spectral_method);
 
-delta_band = [1 4];
-if isfield(mixture_result, 'delta_band') && ...
-        numel(mixture_result.delta_band) == 2
-    delta_band = double(mixture_result.delta_band(:).');
-end
-
 automatic_selection = isempty(example_animals);
 if automatic_selection
-    example_animals = animals_with_delta_mixture(mixture_result);
+    example_animals = animals_in_spectra(spectra);
 else
     example_animals = cellstr(string(example_animals(:)));
 end
 if isempty(example_animals)
-    error(['No fitted per-animal mixture has a delta component. Check the ' ...
-        'saved mixture summary or set example_animals explicitly.']);
+    error('The saved LPAG spectra contain no animals.');
 end
 
 examples = collect_delta_examples( ...
-    spectra, example_animals, method_field, delta_band);
+    spectra, example_animals, method_field, delta_band, ...
+    ~automatic_selection);
 if isempty(examples)
     error(['None of the selected animals has an individual %s FOOOF ' ...
         'Gaussian centered in %g-%g Hz.'], spectral_method, ...
@@ -154,26 +147,16 @@ title(layout, sprintf([ ...
     'Mid-LPAG %s FOOOF examples | shaded band: delta (%g-%g Hz)'], ...
     spectral_method, delta_band(1), delta_band(2)));
 
-function animals = animals_with_delta_mixture(result)
+function animals = animals_in_spectra(spectra)
 animals = cell(0, 1);
-if ~isfield(result, 'per_animal') || isempty(result.per_animal)
-    return
+for recording_n = 1:numel(spectra)
+    animals{end + 1, 1} = lpag_animal_name(spectra(recording_n)); %#ok<AGROW>
 end
-for split_n = 1:numel(result.per_animal)
-    split = result.per_animal(split_n);
-    if ~isfield(split, 'fit') || ~isstruct(split.fit) || ...
-            ~isfield(split.fit, 'status') || ...
-            ~strcmp(split.fit.status, 'fitted') || ...
-            ~isfield(split.fit, 'has_delta_component') || ...
-            ~logical(split.fit.has_delta_component)
-        continue
-    end
-    animals{end + 1, 1} = char(string(split.name)); %#ok<AGROW>
-end
+animals = unique(animals, 'stable');
 end
 
 function examples = collect_delta_examples( ...
-        spectra, animals, method_field, delta_band)
+        spectra, animals, method_field, delta_band, warn_when_missing)
 empty_example = struct( ...
     'animal', '', 'recording', '', 'recording_index', NaN, ...
     'session_index', NaN, 'frequency', zeros(0, 1), ...
@@ -221,7 +204,7 @@ for animal_n = 1:numel(animals)
     end
     if ~isempty(best.animal)
         examples(end + 1, 1) = best; %#ok<AGROW>
-    else
+    elseif warn_when_missing
         warning('lpagFooofExamples:noDeltaSession', ...
             '%s has no saved session with a fitted delta Gaussian.', animal);
     end
