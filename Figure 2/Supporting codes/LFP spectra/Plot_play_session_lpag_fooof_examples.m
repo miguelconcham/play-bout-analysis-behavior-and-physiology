@@ -24,10 +24,13 @@ saving_folder = ['\\experimentfs.home.bccn-berlin.de\experiment\' ...
 example_animals = {};
 maximum_examples = 4;
 show_full_model = true;
+x_lim = [0 40];
 theta_band = [6 12];
 delta_band = [1 5];
 theta_harmonic_band = [12 24];
 gamma_band = [30 50];
+component_group_limits = [ ...
+    delta_band; theta_band; theta_harmonic_band; gamma_band];
 component_group_names = { ...
     'Delta mixture', 'Theta mixture', ...
     'Theta harmonic mixture', 'Gamma mixture'};
@@ -112,15 +115,9 @@ for example_n = 1:numel(examples)
     example = examples(example_n);
     components = gaussian_components( ...
         example.frequency, example.gaussians);
-    delta_rows = centers_in_band(example.gaussians, delta_band);
-    theta_rows = centers_in_band(example.gaussians, theta_band);
-    % A center at exactly 12 Hz belongs to theta, not both groups.
-    theta_harmonic_rows = ...
-        example.gaussians(:, 1) > theta_harmonic_band(1) & ...
-        example.gaussians(:, 1) <= theta_harmonic_band(2);
-    gamma_rows = centers_in_band(example.gaussians, gamma_band);
-    component_groups = [delta_rows, theta_rows, ...
-        theta_harmonic_rows, gamma_rows];
+    component_groups = center_group_rows( ...
+        example.gaussians(:, 1), component_group_limits);
+    theta_rows = component_groups(:, 2);
     theta_fit = sum(components(:, theta_rows), 2);
     periodic_fit = sum(components, 2);
     non_theta_fit = periodic_fit - theta_fit;
@@ -142,7 +139,7 @@ for example_n = 1:numel(examples)
     plot_grouped_components(axes_handle, example.frequency, ...
         example.gaussians, components, component_groups, ...
         component_group_names, component_group_colors, ...
-        example.aperiodic_fit, true(1, 4));
+        example.aperiodic_fit, true(1, 4), true);
     if show_full_model
         plot(axes_handle, example.frequency, example.full_fit, ':', ...
             'Color', [0 0.35 0.75], 'LineWidth', 2, ...
@@ -151,7 +148,7 @@ for example_n = 1:numel(examples)
     shade_frequency_band(axes_handle, delta_band);
     ylabel(axes_handle, 'log_{10} power');
     title(axes_handle, 'Original spectrum and FOOOF model');
-    finish_spectrum_axes(axes_handle, example.frequency);
+    finish_spectrum_axes(axes_handle, x_lim);
 
     % Remove only the final aperiodic fit.
     axes_handle = nexttile(layout);
@@ -162,7 +159,7 @@ for example_n = 1:numel(examples)
     plot_grouped_components(axes_handle, example.frequency, ...
         example.gaussians, components, component_groups, ...
         component_group_names, component_group_colors, ...
-        zeros(size(example.frequency)), true(1, 4));
+        zeros(size(example.frequency)), true(1, 4), false);
     if show_full_model
         plot(axes_handle, example.frequency, periodic_fit, ':', ...
             'Color', [0 0.35 0.75], 'LineWidth', 2, ...
@@ -172,7 +169,7 @@ for example_n = 1:numel(examples)
     shade_frequency_band(axes_handle, delta_band);
     ylabel(axes_handle, 'Power above aperiodic fit');
     title(axes_handle, 'Aperiodic component subtracted');
-    finish_spectrum_axes(axes_handle, example.frequency);
+    finish_spectrum_axes(axes_handle, x_lim);
 
     % Remove the final aperiodic fit and the pooled theta components.
     axes_handle = nexttile(layout);
@@ -183,7 +180,7 @@ for example_n = 1:numel(examples)
     plot_grouped_components(axes_handle, example.frequency, ...
         example.gaussians, components, component_groups, ...
         component_group_names, component_group_colors, ...
-        zeros(size(example.frequency)), [true false true true]);
+        zeros(size(example.frequency)), [true false true true], false);
     if show_full_model
         plot(axes_handle, example.frequency, non_theta_fit, ':', ...
             'Color', [0.25 0.25 0.25], 'LineWidth', 2, ...
@@ -195,16 +192,16 @@ for example_n = 1:numel(examples)
     title(axes_handle, sprintf( ...
         'Aperiodic and theta (%g-%g Hz) subtracted', ...
         theta_band(1), theta_band(2)));
-    finish_spectrum_axes(axes_handle, example.frequency);
+    finish_spectrum_axes(axes_handle, x_lim);
 
     % Pool Gaussian centers over all saved sessions for this animal.
     axes_handle = nexttile(layout);
-    histogram(axes_handle, example.all_centers, ...
-        'BinWidth', center_histogram_bin_hz, ...
-        'FaceColor', [0.35 0.35 0.35], 'EdgeColor', 'w');
+    plot_center_histogram(axes_handle, example.all_centers, x_lim, ...
+        center_histogram_bin_hz, component_group_limits, ...
+        component_group_colors);
     hold(axes_handle, 'on');
     shade_frequency_band(axes_handle, delta_band);
-    xlim(axes_handle, example.frequency([1 end]));
+    xlim(axes_handle, x_lim);
     xlabel(axes_handle, 'Gaussian center frequency (Hz)');
     ylabel(axes_handle, 'Count');
     title(axes_handle, sprintf( ...
@@ -335,8 +332,16 @@ for gaussian_n = 1:size(gaussians, 1)
 end
 end
 
-function in_band = centers_in_band(gaussians, band)
-in_band = gaussians(:, 1) >= band(1) & gaussians(:, 1) <= band(2);
+function group_rows = center_group_rows(centers, group_limits)
+centers = centers(:);
+group_rows = false(numel(centers), size(group_limits, 1));
+already_grouped = false(numel(centers), 1);
+for group_n = 1:size(group_limits, 1)
+    group_rows(:, group_n) = ~already_grouped & ...
+        centers >= group_limits(group_n, 1) & ...
+        centers <= group_limits(group_n, 2);
+    already_grouped = already_grouped | group_rows(:, group_n);
+end
 end
 
 function plot_data_curve(axes_handle, frequency, values, display_name)
@@ -347,7 +352,7 @@ end
 
 function plot_grouped_components(axes_handle, frequency, gaussians, ...
         components, group_rows, group_names, group_colors, baseline, ...
-        include_groups)
+        include_groups, show_group_frequencies)
 ungrouped_rows = find(~any(group_rows, 2));
 for gaussian_n = ungrouped_rows.'
     plot(axes_handle, frequency, baseline + components(:, gaussian_n), ...
@@ -363,13 +368,44 @@ for group_n = 1:size(group_rows, 2)
     plot(axes_handle, frequency, ...
         baseline + sum(components(:, these_rows), 2), ...
         'Color', group_colors(group_n, :), 'LineWidth', 1.8, ...
-        'DisplayName', sprintf( ...
-        '%s (%d Gaussians)', group_names{group_n}, nnz(these_rows)));
+        'DisplayName', group_display_name( ...
+        group_names{group_n}, gaussians(these_rows, 1), ...
+        show_group_frequencies));
 end
 end
 
-function finish_spectrum_axes(axes_handle, frequency)
-xlim(axes_handle, frequency([1 end]));
+function label = group_display_name(name, centers, show_frequencies)
+if ~show_frequencies
+    label = sprintf('%s (%d Gaussians)', name, numel(centers));
+    return
+end
+center_labels = arrayfun(@(center) sprintf('%.2f', center), ...
+    centers(:).', 'UniformOutput', false);
+label = sprintf('%s (%d Gaussians: %s Hz)', ...
+    name, numel(centers), strjoin(center_labels, ', '));
+end
+
+function plot_center_histogram(axes_handle, centers, x_limits, ...
+        bin_width, group_limits, group_colors)
+edges = x_limits(1):bin_width:x_limits(2);
+if isempty(edges) || edges(end) < x_limits(2)
+    edges(end + 1) = x_limits(2);
+end
+[counts, edges] = histcounts(centers, edges);
+bin_centers = edges(1:end - 1) + diff(edges) ./ 2;
+bar_colors = repmat([0.4 0.4 0.4], numel(bin_centers), 1);
+group_rows = center_group_rows(bin_centers, group_limits);
+for group_n = 1:size(group_rows, 2)
+    bar_colors(group_rows(:, group_n), :) = ...
+        repmat(group_colors(group_n, :), nnz(group_rows(:, group_n)), 1);
+end
+bar_handle = bar(axes_handle, bin_centers, counts, 1, ...
+    'FaceColor', 'flat', 'EdgeColor', 'w');
+bar_handle.CData = bar_colors;
+end
+
+function finish_spectrum_axes(axes_handle, x_limits)
+xlim(axes_handle, x_limits);
 xlabel(axes_handle, 'Frequency (Hz)');
 box(axes_handle, 'off');
 legend(axes_handle, 'Location', 'best', 'FontSize', 7);
