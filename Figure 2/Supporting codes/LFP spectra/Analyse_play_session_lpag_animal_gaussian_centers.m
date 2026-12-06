@@ -98,14 +98,53 @@ rows = lpag_mixture_plot_rows(splits);
 if isempty(rows)
     return
 end
-display_options = struct( ...
-    'row_label', row_label, ...
-    'delta_band', delta_band, ...
-    'figure_name', figure_name);
-plot_region_gaussian_centers(rows, frequency_limits, 'BIC', ...
-    threshold_hz, histogram_bin_hz, spectral_method, ...
-    minimum_assignment_posterior, amplitude_confidence_level, ...
-    display_options);
+% The regional plot takes eight inputs. The figure name, row label, and
+% delta band are applied afterward so this script does not depend on a
+% later optional argument.
+figure_handle = plot_region_gaussian_centers(rows, frequency_limits, ...
+    'BIC', threshold_hz, histogram_bin_hz, spectral_method, ...
+    minimum_assignment_posterior, amplitude_confidence_level);
+set(figure_handle, 'Name', figure_name);
+sgtitle(animal_mixture_title(spectral_method, row_label));
+shade_delta_on_density_axes(figure_handle, delta_band);
+end
+
+function title_text = animal_mixture_title(spectral_method, row_label)
+if isempty(spectral_method)
+    title_text = sprintf( ...
+        ['Gaussian bump centers and heights by %s | ' ...
+        'BIC selects the mixture'], row_label);
+else
+    title_text = sprintf( ...
+        ['%s Gaussian bump centers and heights by %s | ' ...
+        'BIC selects the mixture'], spectral_method, row_label);
+end
+end
+
+function shade_delta_on_density_axes(figure_handle, delta_band)
+if isempty(delta_band) || numel(delta_band) ~= 2 || ...
+        ~all(isfinite(delta_band(:)))
+    return
+end
+band = double(delta_band(:).');
+axes_handles = findall(figure_handle, 'Type', 'axes');
+for axes_n = 1:numel(axes_handles)
+    this_axes = axes_handles(axes_n);
+    label = get(get(this_axes, 'YLabel'), 'String');
+    if iscell(label)
+        label = strjoin(label, ' ');
+    end
+    if ~strcmp(char(string(label)), 'Probability density')
+        continue
+    end
+    band_limits = get(this_axes, 'YLim');
+    band_patch = patch('Parent', this_axes, ...
+        'XData', [band(1) band(2) band(2) band(1)], ...
+        'YData', [band_limits(1) band_limits(1) band_limits(2) band_limits(2)], ...
+        'FaceColor', [0.75 0.85 0.95], 'EdgeColor', 'none', ...
+        'FaceAlpha', 0.35, 'HandleVisibility', 'off');
+    uistack(band_patch, 'bottom');
+end
 end
 
 function splits = splits_in_result(result)
