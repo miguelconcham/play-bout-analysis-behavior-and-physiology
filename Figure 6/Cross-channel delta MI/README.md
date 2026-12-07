@@ -15,9 +15,9 @@ Before estimating a session, the script reads the session's single
 - `chann_map_<first animal>.mat` from the first configured probe port;
 - `chann_map_<second animal>.mat` from the second configured probe port.
 
-With `probe_ports = []`, a session containing exactly two NP_PROBE entries
-uses them in XML order. For an XML containing more than two probes, specify
-the two probe positions used by the animals:
+With `probe_ports = []`, two-probe XML files automatically use positions
+`[1 2]`, and three-probe XML files use positions `[2 3]`, matching the
+supplied recordings. Use `probe_indices_by_session` only for an exception:
 
 ```matlab
 probe_indices_by_session = {

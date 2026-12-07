@@ -11,9 +11,9 @@ function [chanMap, chanMap0ind, connected, name, shankInd, ...
 % 1 or 3). Output rows are sorted by channel number, so row k describes
 % acquisition channel k-1 and chanMap(k) is its one-based LFP row.
 %
-% Open Ephys stores CHANNELS values as "bank:shank". shankInd is therefore
-% the second value plus one. ELECTRODE_XPOS and ELECTRODE_YPOS provide the
-% actual site coordinates in micrometres.
+% Open Ephys stores NPX2 CHANNELS values as "bank:shank"; NPX1 stores a
+% bank number only because it has one shank. ELECTRODE_XPOS and
+% ELECTRODE_YPOS provide the actual site coordinates in micrometres.
 
 if nargin < 1 || isempty(path_2_settings)
     error('ExtractNPXChannelMap:SettingsPath', ...
@@ -80,6 +80,21 @@ if numel(unique(all_ids)) ~= numel(all_ids)
         'Port %s contains duplicate channel attributes.', requested_port);
 end
 
+% NPX1 settings omit the known bad acquisition channel CH191. Restore its
+% geometry so the output still indexes all 384 rows of the continuous LFP,
+% matching the established repository repair (one-based channel 192).
+missing_ids = setdiff((0:383)', all_ids);
+if numel(all_ids) == 383 && isequal(missing_ids, 191)
+    channel_ids(end + 1, 1) = 191;
+    channel_values{end + 1, 1} = local_repaired_channel_value( ...
+        channel_ids, channel_values);
+    x_ids(end + 1, 1) = 191;
+    x_values{end + 1, 1} = '43';
+    y_ids(end + 1, 1) = 191;
+    y_values{end + 1, 1} = '1900';
+    all_ids = (0:383)';
+end
+
 chanMap0ind = all_ids;
 chanMap = chanMap0ind + 1;
 connected = true(size(chanMap));
@@ -95,11 +110,17 @@ for channel_n = 1:numel(channel_config)
     values = regexp(channel_config{channel_n}, ...
         '^\s*(-?\d+)\s*:\s*(-?\d+)\s*$', 'tokens', 'once');
     if isempty(values)
-        error('ExtractNPXChannelMap:ChannelConfiguration', ...
-            'Invalid CHANNELS value "%s" for CH%d.', ...
-            channel_config{channel_n}, all_ids(channel_n));
+        % NPX1 stores only the bank number and has a single shank.
+        bank = str2double(strtrim(channel_config{channel_n}));
+        if ~isfinite(bank)
+            error('ExtractNPXChannelMap:ChannelConfiguration', ...
+                'Invalid CHANNELS value "%s" for CH%d.', ...
+                channel_config{channel_n}, all_ids(channel_n));
+        end
+        shankInd(channel_n) = 1;
+    else
+        shankInd(channel_n) = str2double(values{2}) + 1;
     end
-    shankInd(channel_n) = str2double(values{2}) + 1;
 end
 
 expected_count = str2double(local_xml_attribute(selected_header, ...
@@ -123,6 +144,15 @@ if isempty(name)
     if isempty(name)
         name = sprintf('NPX_port_%s', requested_port);
     end
+end
+end
+
+function value = local_repaired_channel_value(channel_ids, channel_values)
+neighbor = find(channel_ids == 190, 1);
+if isempty(neighbor)
+    value = '0';
+else
+    value = channel_values{neighbor};
 end
 end
 

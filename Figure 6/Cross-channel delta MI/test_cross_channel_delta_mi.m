@@ -21,6 +21,31 @@ verifyTrue(test_case, isnan(cross_channel_image_mutual_info( ...
     ones(3), rand(3), 10)));
 end
 
+function test_extract_npx1_map_by_physical_port(test_case)
+root = tempname;
+mkdir(root);
+cleanup = onCleanup(@() local_cleanup(root)); %#ok<NASGU>
+settings_file = fullfile(root, 'settings.xml');
+file_id = fopen(settings_file, 'w');
+assert(file_id >= 0, 'Could not create the temporary settings.xml.');
+fprintf(file_id, '<SETTINGS>\n');
+local_write_npx1_probe(file_id, 2, 0);
+local_write_npx1_probe(file_id, 4, 100);
+fprintf(file_id, '</SETTINGS>\n');
+fclose(file_id);
+
+[chan_map, chan_map_zero, connected, map_name, shank, x, y] = ...
+    ExtractNPXChannelMap(settings_file, 'animal B', 4);
+verifyEqual(test_case, chan_map, (1:384)');
+verifyEqual(test_case, chan_map_zero, (0:383)');
+verifyTrue(test_case, all(connected));
+verifyEqual(test_case, map_name, 'animal B');
+verifyEqual(test_case, shank, ones(384, 1));
+verifyEqual(test_case, x(1), 100);
+verifyEqual(test_case, x(192), 43);
+verifyEqual(test_case, y(192), 1900);
+end
+
 function test_analyzer_pools_sessions_and_recovers_trends(test_case)
 root = tempname;
 session_folder = fullfile(root, 'sessions');
@@ -83,6 +108,30 @@ pairs = table( ...
     'Direction', 'IsReferencePair', 'SignedDistanceUm', 'DistanceUm', ...
     'MI', 'MIZScore', 'MIPercentile', 'DeltaMI', 'DeltaMIZScore', ...
     'DeltaMIPercentile'});
+end
+
+function local_write_npx1_probe(file_id, port, x_offset)
+fprintf(file_id, '<NP_PROBE port="%d" channel_count="384">\n', port);
+tags = {'CHANNELS', 'ELECTRODE_XPOS', 'ELECTRODE_YPOS'};
+for tag_n = 1:numel(tags)
+    fprintf(file_id, '<%s', tags{tag_n});
+    for channel = 0:383
+        if channel == 191
+            continue
+        end
+        switch tags{tag_n}
+            case 'CHANNELS'
+                value = 0;
+            case 'ELECTRODE_XPOS'
+                value = x_offset + mod(channel, 4);
+            otherwise
+                value = 20 * floor(channel / 2);
+        end
+        fprintf(file_id, ' CH%d="%d"', channel, value);
+    end
+    fprintf(file_id, '/>\n');
+end
+fprintf(file_id, '</NP_PROBE>\n');
 end
 
 function local_cleanup(folder)

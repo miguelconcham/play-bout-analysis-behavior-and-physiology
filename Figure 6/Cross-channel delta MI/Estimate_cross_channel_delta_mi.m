@@ -29,9 +29,9 @@ random_seed = 1;
 save_power_psth = true;
 
 % Build chann_map_<animal>.mat from the session's settings*.xml before
-% estimation. For XML files containing exactly two probes, their stored
-% order is used automatically. For files with more probes, list the two
-% probe positions used by that session (for example, second and third):
+% estimation. Two-probe XML files use positions [1 2]. Three-probe XML
+% files use positions [2 3], matching these recordings. Use the table below
+% only to override a session:
 % probe_indices_by_session = {'animal1 animal2 date', [2 3]};
 probe_indices_by_session = {};
 %
@@ -172,6 +172,8 @@ for session_n = 1:n_sessions
                 if isempty(session_probe_indices)
                     if numel(available_probe_ports) == 2
                         session_probe_indices = [1 2];
+                    elseif numel(available_probe_ports) == 3
+                        session_probe_indices = [2 3];
                     else
                         error('CrossChannelMI:ProbeIndices', ...
                             ['%s contains %d probes. Add this session to ' ...
