@@ -4,6 +4,11 @@ This analysis is separate from the original Figure 6 MI code.
 
 ## 1. Estimate and save each session
 
+Open `RUN_estimate_cross_channel_delta_mi.m`, edit its `SETTINGS` section,
+and press **Run** in MATLAB. No function inputs are required.
+
+The equivalent command-line use is:
+
 ```matlab
 run('<repository>/add_repo_paths.m')
 generation_log = GENERATE_cross_channel_delta_mi();
