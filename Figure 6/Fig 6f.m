@@ -113,66 +113,73 @@ load([saving_folder,'\animal_names_mi_structure_20bins_delta.mat'],'animal_names
 % 
 % load([saving_folder,'\mi_structure_20bins_delta_aggression.mat'],'mi_structure');
 % load([saving_folder,'\animal_names_mi_structure_20bins_delta_aggression.mat'],'animal_names');
-%% Pool cross-correlograms across animals
+%% Pool cross-correlograms at the animal-pair level
+nSessions = numel(cc_delta_structure);
 
-nStruct = numel(cc_delta_structure);
+% Sessions 4/5 belong to one animal pair and sessions 6/7 belong to
+% another. Repeated sessions are averaged before population summaries.
+session_pair_id = [1 2 3 4 4 5 5]';
+assert(numel(session_pair_id) == nSessions, ...
+    ['session_pair_id must contain one pair ID per cc_delta_structure ' ...
+     'session (%d IDs for the currently loaded file).'], nSessions);
 
-% get lag axis (assume identical across all)
+% Get lag axis (assume identical across all sessions).
 lags_sec = cc_delta_structure(1).cross_corr_lags_sec;
 
-all_mean_corr = nan(nStruct, numel(lags_sec));
+session_mean_corr = nan(nSessions, numel(lags_sec));
 
-for i = 1:nStruct
-
-    cc = cc_delta_structure(i).cross_corr; % trials x lags
-
-    % mean across play bouts for each animal pair/session
-    all_mean_corr(i,:) = mean(cc,1,'omitnan');
-
+for session_n = 1:nSessions
+    cc = cc_delta_structure(session_n).cross_corr; % play bouts x lags
+    session_mean_corr(session_n, :) = mean(cc, 1, 'omitnan');
 end
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%% population mean + SEM %%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+pair_ids = unique(session_pair_id, 'stable');
+nPairs = numel(pair_ids);
+pair_mean_corr = nan(nPairs, numel(lags_sec));
 
-pop_mean = mean(all_mean_corr,1,'omitnan');
+for pair_n = 1:nPairs
+    is_this_pair = session_pair_id == pair_ids(pair_n);
+    pair_mean_corr(pair_n, :) = mean( ...
+        session_mean_corr(is_this_pair, :), 1, 'omitnan');
+end
 
-pop_sem = 1.96*std(all_mean_corr,[],1,'omitnan') ./ ...
-          sqrt(sum(~isnan(all_mean_corr),1));
+% Population mean and 95% CI across independent animal pairs.
+pop_mean = mean(pair_mean_corr, 1, 'omitnan');
+n_per_lag = sum(~isnan(pair_mean_corr), 1);
+pop_sem = std(pair_mean_corr, 0, 1, 'omitnan') ./ sqrt(n_per_lag);
+pop_ci95 = nan(size(pop_sem));
+has_ci = n_per_lag > 1;
+pop_ci95(has_ci) = tinv(0.975, n_per_lag(has_ci) - 1) .* ...
+    pop_sem(has_ci);
 
 %% Fig 6f: plot
-
 figure
 hold on
 
-% individual animal pairs (light gray)
-for i = 1:nStruct
-    plot(lags_sec, all_mean_corr(i,:), ...
-        'Color',[.8 .8 .8], ...
-        'LineWidth',1)
+% Individual animal pairs (light gray).
+for pair_n = 1:nPairs
+    plot(lags_sec, pair_mean_corr(pair_n, :), ...
+        'Color', [.8 .8 .8], 'LineWidth', 1)
 end
 
-% population mean
-plot(lags_sec, pop_mean, ...
-    'k', ...
-    'LineWidth',3)
-
-% SEM shading
+% 95% confidence interval and population mean.
 fill([lags_sec fliplr(lags_sec)], ...
-     [pop_mean+pop_sem fliplr(pop_mean-pop_sem)], ...
+     [pop_mean+pop_ci95 fliplr(pop_mean-pop_ci95)], ...
      'k', ...
-     'FaceAlpha',0.2, ...
-     'EdgeColor','none')
+     'FaceAlpha', 0.2, ...
+     'EdgeColor', 'none')
 
-xline(0,'--r')
+plot(lags_sec, pop_mean, 'k', 'LineWidth', 3)
+
+xline(0, '--r')
 
 xlabel('Lag (s)')
 ylabel('Cross-correlation')
 
-title('Delta-band cross-correlogram across animals')
+title('Delta-band cross-correlogram across animal pairs')
 
 box off
-set(gca,'FontSize',14)
+set(gca, 'FontSize', 14)
 
 %% save if neede 
 
