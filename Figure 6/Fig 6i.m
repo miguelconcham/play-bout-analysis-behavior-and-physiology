@@ -130,12 +130,18 @@ disp('Repeated-measures ANOVA across frequency bands')
 disp('------------------------------------------------')
 disp(rm_anova)
 
-%% Planned paired post-hoc comparisons against the first band
+%% Planned paired post-hoc comparisons against delta
 % A two-level repeated-measures comparison is a paired t-test. Here it is
 % applied to pair-level means and followed by Holm correction for testing
-% several bands against the same reference.
-reference_band_n = 1;
-comparison_bands = setdiff(1:nBands, reference_band_n, 'stable');
+% the two planned contrasts: delta vs 5-6 Hz and delta vs 7-12 Hz theta.
+reference_band_n = find(all(freq_ranges == [1 4], 2), 1);
+low_theta_band_n = find(all(freq_ranges == [5 6], 2), 1);
+theta_band_n = find(all(freq_ranges == [7 12], 2), 1);
+assert(~isempty(reference_band_n) && ~isempty(low_theta_band_n) && ...
+    ~isempty(theta_band_n), ...
+    'Required 1-4, 5-6, or 7-12 Hz frequency band is missing.');
+
+comparison_bands = [low_theta_band_n theta_band_n];
 nComparisons = numel(comparison_bands);
 
 p_raw = nan(nComparisons, 1);
@@ -169,8 +175,8 @@ posthoc_results = table(comparison_names, n_complete_pairs, t_stats, ...
                       'PRaw', 'PHolm'});
 
 disp(' ')
-disp('Pair-level post-hoc comparisons against the first frequency band')
-disp('----------------------------------------------------------------')
+disp('Planned pair-level post-hoc comparisons against delta')
+disp('------------------------------------------------------')
 disp(posthoc_results)
 
 function adjusted_p = local_holm_adjust(p_values)
