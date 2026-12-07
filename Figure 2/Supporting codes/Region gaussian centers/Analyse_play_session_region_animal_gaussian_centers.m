@@ -118,9 +118,12 @@ for animal_n = 1:numel(animals)
         strjoin(this_animal.recordings, ', '));
     for method_n = 1:numel(method_names)
         method_name = method_names{method_n};
-        view = struct( ...
-            'regions', result.regions, ...
-            'methods', this_animal.methods);
+        % Assign the fields. struct() would treat the region-name cell
+        % as one structure per region, and isstruct would then see every
+        % copy of methods at once.
+        view = struct();
+        view.regions = result.regions;
+        view.methods = this_animal.methods;
         [selected, missing] = select_saved_region_gaussian_centers( ...
             view, regions_to_plot, method_name);
         report_animal_missing(this_animal.animal_id, method_name, missing);
