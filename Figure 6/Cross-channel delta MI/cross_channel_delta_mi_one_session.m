@@ -273,10 +273,7 @@ if isempty(behavior_files)
         'No ELAN behavior file found in %s.', directory);
 end
 behavior_file = fullfile(directory, behavior_files(1).name);
-Behavior = readtable(behavior_file);
-Behavior(:, 2) = [];
-Behavior.Properties.VariableNames = ...
-    {'Animal', 'Start', 'End', 'Length', 'Type'};
+Behavior = local_read_elan_behavior(behavior_file);
 Behavior.Type2 = Behavior.Type;
 Behavior.Type2(ismember(Behavior.Type2, ...
     {'Pounce_A', 'Pounce_B'})) = {'Pounce'};
@@ -323,6 +320,111 @@ else
 end
 end
 
+function Behavior = local_read_elan_behavior(behavior_file)
+% Prefer the repository's historical READTABLE path, but some MATLAB
+% releases fail on these header labels with "Unrecognized field name
+% 'text'". The fallback reads the six-column ELAN tab export directly.
+try
+    raw_table = readtable(behavior_file);
+    if width(raw_table) ~= 6
+        error('CrossChannelMI:BehaviorColumns', ...
+            'Expected six ELAN columns but found %d.', width(raw_table));
+    end
+    raw_table(:, 2) = [];
+    raw_table.Properties.VariableNames = ...
+        {'Animal', 'Start', 'End', 'Length', 'Type'};
+    Behavior = raw_table;
+catch readtable_exception
+    fprintf(['READTABLE could not import %s (%s).\n' ...
+        'Using the direct ELAN text parser instead.\n'], ...
+        behavior_file, readtable_exception.message);
+    Behavior = local_read_elan_text(behavior_file);
+end
+
+Behavior.Animal = cellstr(string(Behavior.Animal));
+Behavior.Type = cellstr(string(Behavior.Type));
+Behavior.Start = local_numeric_column(Behavior.Start);
+Behavior.End = local_numeric_column(Behavior.End);
+Behavior.Length = local_numeric_column(Behavior.Length);
+if any(~isfinite(Behavior.Start)) || any(~isfinite(Behavior.End))
+    error('CrossChannelMI:BehaviorTimes', ...
+        'ELAN Start and End columns must contain finite numeric seconds.');
+end
+end
+
+function Behavior = local_read_elan_text(behavior_file)
+file_id = fopen(behavior_file, 'r');
+if file_id < 0
+    error('CrossChannelMI:BehaviorOpen', ...
+        'Could not open ELAN file: %s', behavior_file);
+end
+cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
+first_line = fgetl(file_id);
+if ~ischar(first_line)
+    error('CrossChannelMI:BehaviorEmpty', ...
+        'ELAN file is empty: %s', behavior_file);
+end
+
+delimiter = local_elan_delimiter(first_line);
+first_fields = strsplit(first_line, delimiter, ...
+    'CollapseDelimiters', false);
+has_header = numel(first_fields) < 4 || ...
+    ~isfinite(local_text_number(first_fields{3})) || ...
+    ~isfinite(local_text_number(first_fields{4}));
+frewind(file_id);
+if has_header
+    header_lines = 1;
+else
+    header_lines = 0;
+end
+
+columns = textscan(file_id, '%q%q%q%q%q%q', ...
+    'Delimiter', delimiter, ...
+    'HeaderLines', header_lines, ...
+    'ReturnOnError', false, ...
+    'EndOfLine', '\n');
+if numel(columns) ~= 6 || isempty(columns{1})
+    error('CrossChannelMI:BehaviorParse', ...
+        'Could not parse six ELAN columns from %s.', behavior_file);
+end
+n_rows = cellfun(@numel, columns);
+if any(n_rows ~= n_rows(1))
+    error('CrossChannelMI:BehaviorParse', ...
+        'ELAN columns have inconsistent row counts in %s.', behavior_file);
+end
+
+animal = strtrim(columns{1});
+start_time = local_numeric_column(columns{3});
+end_time = local_numeric_column(columns{4});
+length_time = local_numeric_column(columns{5});
+behavior_type = strtrim(columns{6});
+Behavior = table(animal, start_time, end_time, length_time, behavior_type, ...
+    'VariableNames', {'Animal', 'Start', 'End', 'Length', 'Type'});
+end
+
+function delimiter = local_elan_delimiter(first_line)
+tab = sprintf('\t');
+if sum(first_line == tab) >= 5
+    delimiter = tab;
+elseif sum(first_line == ';') >= 5
+    delimiter = ';';
+elseif sum(first_line == ',') >= 5
+    delimiter = ',';
+else
+    error('CrossChannelMI:BehaviorDelimiter', ...
+        'Could not identify the six-column ELAN delimiter.');
+end
+end
+
+function value = local_text_number(value)
+value = strtrim(char(value));
+if numel(value) >= 2 && value(1) == '"' && value(end) == '"'
+    value = value(2:end - 1);
+end
+value = strrep(value, ',', '.');
+value = str2double(value);
+end
+
 function local_remove_path(folder, was_added)
 if was_added
     rmpath(folder);
@@ -336,7 +438,11 @@ if exist(selection_file, 'file') ~= 2
     error('CrossChannelMI:ChannelSelection', ...
         'Reference-channel file not found: %s', selection_file);
 end
-channel_selection = readtable(selection_file);
+try
+    channel_selection = readtable(selection_file);
+catch
+    channel_selection = local_read_channel_selection(selection_file);
+end
 if width(channel_selection) < 2
     error('CrossChannelMI:ChannelSelectionColumns', ...
         'channel selection.txt must contain animal and channel columns.');
@@ -356,11 +462,53 @@ for animal_n = 1:2
 end
 end
 
+function channel_selection = local_read_channel_selection(selection_file)
+file_id = fopen(selection_file, 'r');
+if file_id < 0
+    error('CrossChannelMI:ChannelSelectionOpen', ...
+        'Could not open %s.', selection_file);
+end
+cleanup = onCleanup(@() fclose(file_id)); %#ok<NASGU>
+first_line = fgetl(file_id);
+if ~ischar(first_line)
+    error('CrossChannelMI:ChannelSelectionEmpty', ...
+        'Channel-selection file is empty: %s', selection_file);
+end
+tab = sprintf('\t');
+if any(first_line == tab)
+    delimiter = tab;
+elseif any(first_line == ';')
+    delimiter = ';';
+elseif any(first_line == ',')
+    delimiter = ',';
+else
+    delimiter = ' ';
+end
+first_fields = strsplit(strtrim(first_line), delimiter, ...
+    'CollapseDelimiters', true);
+has_header = numel(first_fields) < 2 || ...
+    ~isfinite(local_text_number(first_fields{2}));
+frewind(file_id);
+columns = textscan(file_id, '%q%q', ...
+    'Delimiter', delimiter, ...
+    'MultipleDelimsAsOne', strcmp(delimiter, ' '), ...
+    'HeaderLines', double(has_header), ...
+    'ReturnOnError', false);
+if numel(columns) ~= 2 || isempty(columns{1})
+    error('CrossChannelMI:ChannelSelectionParse', ...
+        'Could not parse animal/channel rows from %s.', selection_file);
+end
+channel_selection = table(strtrim(columns{1}), ...
+    local_numeric_column(columns{2}), ...
+    'VariableNames', {'Animal', 'Channel'});
+end
+
 function values = local_numeric_column(values)
 if isnumeric(values)
     values = double(values);
 else
-    values = str2double(string(values));
+    text_values = cellstr(string(values));
+    values = cellfun(@local_text_number, text_values);
 end
 values = values(:);
 end
