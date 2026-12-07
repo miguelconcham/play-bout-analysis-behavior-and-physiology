@@ -15,12 +15,20 @@ Before estimating a session, the script reads the session's single
 - `chann_map_<first animal>.mat` from the first configured probe port;
 - `chann_map_<second animal>.mat` from the second configured probe port.
 
-With `probe_ports = []`, each session automatically uses the two NP_PROBE
-ports in that XML's stored order. The three supplied XML examples all use
-ports 1 and 3, but the code no longer assumes this. Set `probe_ports`
-explicitly, such as `[3 1]`, only when the folder-name animal order differs
-from the XML probe order. Existing map files are preserved unless
-`overwrite_channel_maps` is set to `true`.
+With `probe_ports = []`, a session containing exactly two NP_PROBE entries
+uses them in XML order. For an XML containing more than two probes, specify
+the two probe positions used by the animals:
+
+```matlab
+probe_indices_by_session = {
+    'animal1 animal2 date', [2 3]
+};
+```
+
+The positions select entries in XML order; the corresponding physical port
+numbers are then detected automatically. Set `probe_ports` explicitly, such
+as `[3 1]`, only for a global physical-port override. Existing map files are
+preserved unless `overwrite_channel_maps` is `true`.
 
 The generator saves one `cross_channel_delta_mi_*.mat` file per two-animal
 session. For each session it estimates 1–4 Hz power in every LFP channel and
