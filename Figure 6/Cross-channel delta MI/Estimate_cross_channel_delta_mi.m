@@ -29,9 +29,11 @@ random_seed = 1;
 save_power_psth = true;
 
 % Build chann_map_<animal>.mat from the session's settings*.xml before
-% estimation. The first folder-name animal uses the first port below.
+% estimation. Empty means use the NP_PROBE order stored in each XML.
+% To override the animal-to-port assignment, for example:
+% probe_ports = [3 1];
 extract_channel_maps_from_settings = true;
-probe_ports = [1 3];
+probe_ports = [];
 overwrite_channel_maps = false;
 
 % Skip session files that already exist.
@@ -97,9 +99,10 @@ for session_n = 1:n_sessions
     end
     session_animals = session_tokens(1:2);
     if extract_channel_maps_from_settings
-        if numel(probe_ports) ~= 2
+        if ~isempty(probe_ports) && numel(probe_ports) ~= 2
             error('CrossChannelMI:ProbePorts', ...
-                'probe_ports must contain one port for each animal.');
+                ['probe_ports must be empty for automatic XML order, or ' ...
+                 'contain one port for each animal.']);
         end
         map_files = { ...
             fullfile(session_directory, ...
@@ -119,6 +122,30 @@ for session_n = 1:n_sessions
             end
             settings_file = fullfile( ...
                 settings_files(1).folder, settings_files(1).name);
+            if isempty(probe_ports)
+                xml_text = fileread(settings_file);
+                probe_headers = regexp(xml_text, ...
+                    '<NP_PROBE(?=[\s>])[^>]*>', 'match');
+                port_tokens = regexp(probe_headers, ...
+                    '\sport\s*=\s*"(\d+)"', 'tokens', 'once');
+                if numel(port_tokens) ~= 2 || ...
+                        any(cellfun(@isempty, port_tokens))
+                    error('CrossChannelMI:ProbePorts', ...
+                        ['Expected exactly two NP_PROBE port attributes in ' ...
+                         '%s; found %d. Set probe_ports manually if needed.'], ...
+                        settings_file, numel(port_tokens));
+                end
+                session_probe_ports = cellfun( ...
+                    @(token) str2double(token{1}), port_tokens);
+                if any(~isfinite(session_probe_ports)) || ...
+                        numel(unique(session_probe_ports)) ~= 2
+                    error('CrossChannelMI:ProbePorts', ...
+                        'The two NP_PROBE ports in %s are invalid.', ...
+                        settings_file);
+                end
+            else
+                session_probe_ports = probe_ports;
+            end
             for animal_n = 1:2
                 if ~maps_needed(animal_n)
                     continue
@@ -126,11 +153,11 @@ for session_n = 1:n_sessions
                 [chanMap, chanMap0ind, connected, name, shankInd, ...
                     xcoords, ycoords] = ExtractNPXChannelMap( ...
                     settings_file, session_animals{animal_n}, ...
-                    probe_ports(animal_n));
+                    session_probe_ports(animal_n));
                 save(map_files{animal_n}, 'chanMap', 'chanMap0ind', ...
                     'connected', 'name', 'shankInd', 'xcoords', 'ycoords');
                 fprintf('Created channel map: %s (port %d)\n', ...
-                    map_files{animal_n}, probe_ports(animal_n));
+                    map_files{animal_n}, session_probe_ports(animal_n));
             end
         end
     end

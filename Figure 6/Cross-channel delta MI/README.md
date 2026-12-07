@@ -15,10 +15,12 @@ Before estimating a session, the script reads the session's single
 - `chann_map_<first animal>.mat` from the first configured probe port;
 - `chann_map_<second animal>.mat` from the second configured probe port.
 
-The default ports are `[1 3]`, matching the supplied settings XML. Change
-`probe_ports` in the Estimate script if another recording used different
-ports. Existing map files are preserved unless `overwrite_channel_maps` is
-set to `true`.
+With `probe_ports = []`, each session automatically uses the two NP_PROBE
+ports in that XML's stored order. The three supplied XML examples all use
+ports 1 and 3, but the code no longer assumes this. Set `probe_ports`
+explicitly, such as `[3 1]`, only when the folder-name animal order differs
+from the XML probe order. Existing map files are preserved unless
+`overwrite_channel_maps` is set to `true`.
 
 The generator saves one `cross_channel_delta_mi_*.mat` file per two-animal
 session. For each session it estimates 1–4 Hz power in every LFP channel and
