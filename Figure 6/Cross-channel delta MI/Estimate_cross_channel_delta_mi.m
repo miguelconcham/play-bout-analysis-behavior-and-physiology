@@ -28,6 +28,12 @@ random_seed = 1;
 % Keep the all-channel delta-power PSTHs in each session MAT file.
 save_power_psth = true;
 
+% Build chann_map_<animal>.mat from the session's settings*.xml before
+% estimation. The first folder-name animal uses the first port below.
+extract_channel_maps_from_settings = true;
+probe_ports = [1 3];
+overwrite_channel_maps = false;
+
 % Skip session files that already exist.
 skip_existing = true;
 
@@ -81,6 +87,53 @@ for session_n = 1:n_sessions
     session_directory = fullfile(two_animals_folder, session_name);
     output_file = fullfile(saving_folder, ...
         ['cross_channel_delta_mi_', session_name, '.mat']);
+
+    %% Extract channel maps before estimating this session
+    session_tokens = regexp(strtrim(session_name), '\s+', 'split');
+    if numel(session_tokens) < 2
+        error('CrossChannelMI:SessionName', ...
+            'Session folder must begin with two animal names: %s', ...
+            session_name);
+    end
+    session_animals = session_tokens(1:2);
+    if extract_channel_maps_from_settings
+        if numel(probe_ports) ~= 2
+            error('CrossChannelMI:ProbePorts', ...
+                'probe_ports must contain one port for each animal.');
+        end
+        map_files = { ...
+            fullfile(session_directory, ...
+                ['chann_map_', session_animals{1}, '.mat']); ...
+            fullfile(session_directory, ...
+                ['chann_map_', session_animals{2}, '.mat'])};
+        maps_needed = overwrite_channel_maps | ...
+            ~cellfun(@(file) exist(file, 'file') == 2, map_files);
+        if any(maps_needed)
+            settings_files = dir(fullfile( ...
+                session_directory, 'settings*.xml'));
+            if numel(settings_files) ~= 1
+                error('CrossChannelMI:SettingsXML', ...
+                    ['Expected one settings*.xml in %s to create channel ' ...
+                     'maps, but found %d.'], ...
+                    session_directory, numel(settings_files));
+            end
+            settings_file = fullfile( ...
+                settings_files(1).folder, settings_files(1).name);
+            for animal_n = 1:2
+                if ~maps_needed(animal_n)
+                    continue
+                end
+                [chanMap, chanMap0ind, connected, name, shankInd, ...
+                    xcoords, ycoords] = ExtractNPXChannelMap( ...
+                    settings_file, session_animals{animal_n}, ...
+                    probe_ports(animal_n));
+                save(map_files{animal_n}, 'chanMap', 'chanMap0ind', ...
+                    'connected', 'name', 'shankInd', 'xcoords', 'ycoords');
+                fprintf('Created channel map: %s (port %d)\n', ...
+                    map_files{animal_n}, probe_ports(animal_n));
+            end
+        end
+    end
 
     generation_log.Session(session_n) = string(session_name);
     generation_log.OutputFile(session_n) = string(output_file);
