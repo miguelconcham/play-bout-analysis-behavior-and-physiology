@@ -171,6 +171,62 @@ disp('Planned pair-level post-hoc comparisons against delta')
 disp('------------------------------------------------------')
 disp(posthoc_results)
 
+%% Complementary session-level linear mixed-effects analysis
+% This analysis retains all sessions. Frequency band is a fixed effect;
+% random intercepts account for sessions nested within animal pairs.
+pair_long = repelem(session_pair_id, nBands);
+session_long = repelem((1:nSessions)', nBands);
+band_long = repmat((1:nBands)', nSessions, 1);
+mi_long = reshape(MI_session', [], 1);
+
+band_model_names = {'Delta', 'FiveSixHz', 'Theta'};
+lme_data = table(mi_long, ...
+    categorical(pair_long), ...
+    categorical(session_long), ...
+    categorical(band_long, 1:nBands, band_model_names), ...
+    'VariableNames', {'MI', 'Pair', 'Session', 'FrequencyBand'});
+lme_data = lme_data(~isnan(lme_data.MI), :);
+
+session_lme = fitlme(lme_data, ...
+    'MI ~ FrequencyBand + (1|Pair) + (1|Pair:Session)', ...
+    'FitMethod', 'REML', 'DummyVarCoding', 'reference');
+session_lme_anova = anova(session_lme, ...
+    'DFMethod', 'satterthwaite');
+
+disp(' ')
+disp('Session-level mixed-effects model across frequency bands')
+disp('---------------------------------------------------------')
+disp(session_lme_anova)
+
+% With Delta as the first categorical level, the two FrequencyBand
+% coefficients are the planned 5-6 Hz-minus-delta and theta-minus-delta
+% contrasts. Use Satterthwaite degrees of freedom and apply Holm
+% correction across these two tests.
+[lme_beta, lme_beta_names, lme_beta_stats] = fixedEffects( ...
+    session_lme, 'DFMethod', 'satterthwaite');
+is_band_contrast = startsWith(string(lme_beta_names), 'FrequencyBand_');
+assert(sum(is_band_contrast) == 2, ...
+    'Expected two mixed-model frequency-band contrasts against delta.');
+
+lme_comparison_names = [ ...
+    "5-6 Hz vs Delta (1-5 Hz)"; ...
+    "Theta (7-12 Hz) vs Delta (1-5 Hz)"];
+lme_p_raw = lme_beta_stats.pValue(is_band_contrast);
+lme_p_holm = local_holm_adjust(lme_p_raw);
+lme_posthoc_results = table(lme_comparison_names, ...
+    lme_beta(is_band_contrast), ...
+    lme_beta_stats.SE(is_band_contrast), ...
+    lme_beta_stats.tStat(is_band_contrast), ...
+    lme_beta_stats.DF(is_band_contrast), ...
+    lme_p_raw, lme_p_holm, ...
+    'VariableNames', {'Comparison', 'Estimate', 'SE', 'TStatistic', ...
+                      'DF', 'PRaw', 'PHolm'});
+
+disp(' ')
+disp('Session-level mixed-model contrasts against delta')
+disp('-------------------------------------------------')
+disp(lme_posthoc_results)
+
 function adjusted_p = local_holm_adjust(p_values)
 %LOCAL_HOLM_ADJUST Holm step-down family-wise error correction.
 adjusted_p = nan(size(p_values));
