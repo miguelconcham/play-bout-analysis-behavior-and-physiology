@@ -4,15 +4,10 @@ This analysis is separate from the original Figure 6 MI code.
 
 ## 1. Estimate and save each session
 
-Open `RUN_estimate_cross_channel_delta_mi.m`, edit its `SETTINGS` section,
-and press **Run** in MATLAB. No function inputs are required.
-
-The equivalent command-line use is:
-
-```matlab
-run('<repository>/add_repo_paths.m')
-generation_log = GENERATE_cross_channel_delta_mi();
-```
+Open `Estimate_cross_channel_delta_mi.m`, edit its `SETTINGS` section if
+needed, and press **Run** in MATLAB. It loops over the session folders and
+calls `GENERATE_cross_channel_delta_mi` once for each session. No function
+inputs or repository-wide path setup are required.
 
 The generator saves one `cross_channel_delta_mi_*.mat` file per two-animal
 session. For each session it estimates 1–4 Hz power in every LFP channel and
@@ -25,28 +20,18 @@ The mid-LPAG pair appears once. Its MI and shuffle percentile are subtracted
 from every other pair to obtain the change measures.
 
 The default 10,000 trial-order shuffles match the original Figure 6 analysis.
-For a quick pipeline check, use fewer shuffles explicitly:
+For a quick pipeline check, set this directly in the Estimate script:
 
 ```matlab
-options.estimator_options.n_iterations = 100;
-options.session_names = "animalA animalB session-name";
-generation_log = GENERATE_cross_channel_delta_mi([], [], options);
+n_iterations = 100;
+sessions_to_estimate = {'animalA animalB session-name'};
 ```
 
 Channel locations are auto-discovered in each session folder when named, for
 example, `chann_map_<animal>.mat` or `channel_locations_<animal>.csv`.
-Alternatively, provide a resolver for maps stored elsewhere:
-
-```matlab
-options.channel_geometry_resolver = ...
-    @(session_path, animal_names) my_map_lookup(session_path, animal_names);
-```
-
-The resolver returns a 1-by-2 cell. Each element can be a MAT path containing
-`xcoords`, `ycoords`, and `chanMap`, or a table with `LFPRow`, `Xum`, and
-`Yum`. A shared `chann_map_PAG.mat` in a session folder is applied to both
-animals. Set `estimator_options.channel_map_zero_based` when map indexing
-cannot be inferred from the presence of channel zero.
+Each geometry source can be a MAT file containing `xcoords`, `ycoords`, and
+`chanMap`, or a table with `LFPRow`, `Xum`, and `Yum`. A shared
+`chann_map_PAG.mat` in a session folder is applied to both animals.
 
 ## 2. Pool sessions and analyze distance trends
 
