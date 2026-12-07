@@ -202,9 +202,10 @@ disp(session_lme_anova)
 % coefficients are the planned 5-6 Hz-minus-delta and theta-minus-delta
 % contrasts. Use Satterthwaite degrees of freedom and apply Holm
 % correction across these two tests.
-[lme_beta, lme_beta_names, lme_beta_stats] = fixedEffects( ...
+[lme_beta, ~, lme_beta_stats] = fixedEffects( ...
     session_lme, 'DFMethod', 'satterthwaite');
-is_band_contrast = startsWith(string(lme_beta_names), 'FrequencyBand_');
+lme_beta_names = string(session_lme.Coefficients.Name);
+is_band_contrast = startsWith(lme_beta_names, 'FrequencyBand_');
 assert(sum(is_band_contrast) == 2, ...
     'Expected two mixed-model frequency-band contrasts against delta.');
 
