@@ -1,193 +1,184 @@
 
 %% LOAD DATA
-figure_folder = '\\experimentfs.home.bccn-berlin.de\experiment\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis\play bout analysis behavior and physiology\Data\Figure codes\Figure Mutual informatin inputs';
-
-saving_folder = '\\experimentfs.home.bccn-berlin.de\experiment\PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis\play bout analysis behavior and physiology\Data\Analysis results\Theta psth';
+saving_folder = ['\\experimentfs.home.bccn-berlin.de\experiment\' ...
+    'PlayNeuralData\NPX-OPTO PLAY NMM\PlayBout Analysis\' ...
+    'play bout analysis behavior and physiology\Data\Analysis results\Theta psth'];
 
 disp('loading')
-%%%%%%%%%%%%%%%% The one below contains the frequency ranges as onf Fig 6i
-load([saving_folder,'\mi_structure_20bins_delta_by_frequency_extended.mat'],'mi_structure');
-%%%%%%%%%%%%%%%% The one blow contains frequency ranges of 1 hz
-% load([saving_folder,'\mi_structure_20bins_delta_by_frequency_full_extended.mat'],'mi_structure');
+load(fullfile(saving_folder, ...
+    'mi_structure_20bins_delta_by_frequency_extended.mat'), 'mi_structure');
 
-%% Label each frequency band manualy (or automatically using last commented lines)
+%% Session and frequency information
+% The rows of mi_structure are recording sessions. Sessions 4/5 belong to
+% one animal pair and sessions 6/7 belong to another animal pair.
+% Change this vector if the order of mi_structure changes.
+session_pair_id = [1 2 3 4 4 5 5]';
 
-nAnimals = numel(mi_structure);
-
-% Extract frequency labels
-% Plot MI z-scored values across frequency bands
-% Uses actual frequency-band centers on x-axis
-
-nAnimals = numel(mi_structure);
-
-% Extract frequency ranges
+nSessions = numel(mi_structure);
+assert(numel(session_pair_id) == nSessions, ...
+    ['session_pair_id must contain one pair ID per mi_structure session ' ...
+     '(%d IDs for the currently loaded file).'], nSessions);
 
 freq_ranges = mi_structure(1).freq_pow_range;
-
-freq_band_names = { ...
-    'Delta (1-4 Hz)', ...
-    'Low Theta (5-6 Hz)', ...
-    'Theta (7-12 Hz)', ...
-    'Beta (12-20 Hz)', ...
-    'Low Gamma (20-40 Hz)'};
-
-
+freq_centers = mean(freq_ranges, 2);
 freq_band_names = { ...
     'Delta (1-4 Hz)', ...
     '(4-6 Hz)', ...
     '(5-6 Hz)', ...
-    '(6 - 12 Hz)', ...
-    '(7 - 12 Hz)',...
-    '(12 - 20 Hz)', ...
-    '(20 - 40 Hz)'};
+    '(6-12 Hz)', ...
+    '(7-12 Hz)', ...
+    '(12-20 Hz)', ...
+    '(20-40 Hz)'};
 
-% freq_band_names = arrayfun(@(i) sprintf('%d %d', freq_ranges(i,1), freq_ranges(i,2)), ...
-%                        (1:size(freq_ranges,1))', ...
-%                        'UniformOutput', false);
-% % center frequency of each band;
-freq_centers = mean(mi_structure(1).freq_pow_range,2);
+nBands = size(freq_ranges, 1);
+assert(numel(freq_band_names) == nBands, ...
+    'freq_band_names must contain one label per frequency band.');
 
-
-%% Build matrix for ploting mi
-
-% rows = animals/sessions
-% cols = frequency bands
-MI_zscore = nan(nAnimals, numel(freq_centers));
-p_values = nan(nAnimals, numel(freq_centers));
-
-for i = 1:nAnimals
-
-    MI_zscore(i,:) = (mi_structure(i).mi_global_per_freq(:,2));
-    p_values(i,:) = mi_structure(i).mi_global_per_freq(:,3);
-
+%% Build the session matrix, then merge repeated sessions of each pair
+% MI_session: one row per session.
+% MI_zscore: one row per independent animal pair (the statistical unit).
+MI_session = nan(nSessions, nBands);
+for session_n = 1:nSessions
+    session_values = mi_structure(session_n).mi_global_per_freq(:, 2);
+    assert(numel(session_values) == nBands, ...
+        'Session %d has a different number of frequency bands.', session_n);
+    MI_session(session_n, :) = session_values(:)';
 end
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%%%%% Population stats %%%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-mean_mi = mean(MI_zscore,1,'omitnan');
+pair_ids = unique(session_pair_id, 'stable');
+nPairs = numel(pair_ids);
+MI_zscore = nan(nPairs, nBands);
 
- var_meas = std(MI_zscore,[],1,'omitnan') ./ ...
-          sqrt(sum(~isnan(MI_zscore),1));
+for pair_n = 1:nPairs
+    is_this_pair = session_pair_id == pair_ids(pair_n);
+    MI_zscore(pair_n, :) = mean(MI_session(is_this_pair, :), 1, 'omitnan');
+end
 
-tcrit = tinv(0.975, size(MI_zscore,1)-1);
-CI = tcrit * var_meas;
-var_meas = CI;
+%% Population summary across independent pairs
+mean_mi = mean(MI_zscore, 1, 'omitnan');
+n_per_band = sum(~isnan(MI_zscore), 1);
+sem_mi = std(MI_zscore, 0, 1, 'omitnan') ./ sqrt(n_per_band);
+ci95_mi = nan(1, nBands);
+has_ci = n_per_band > 1;
+ci95_mi(has_ci) = tinv(0.975, n_per_band(has_ci) - 1) .* sem_mi(has_ci);
 
-
-% var_meas= std(MI_zscore,[],1,'omitnan') ;
-
-%% Fig 6I  (p values when the mi is significantly above zero)
-freq_centers = mean(freq_ranges,2);
-
+%% Fig 6I
 figure
 hold on
-% freq_centers(3) = freq_centers(3)+.25;
-[~,sorted_order] = sort(freq_centers);
+[sorted_centers, sorted_order] = sort(freq_centers);
 
-% individual animals
-for i = 1:nAnimals
-
-    plot(freq_centers(sorted_order), ...
-         MI_zscore(i,:), ...
-         '-o', ...
-         'Color', [.7 .7 .7], ...
-         'LineWidth',1)
-
+% Each gray line is now one animal pair, not one recording session.
+for pair_n = 1:nPairs
+    plot(sorted_centers, MI_zscore(pair_n, sorted_order), '-o', ...
+        'Color', [.7 .7 .7], 'LineWidth', 1)
 end
 
-% population mean
-errorbar(freq_centers(sorted_order), ...
-         mean_mi, ...
-         var_meas, ...
-         '-ko', ...
-         'LineWidth',3, ...
-         'MarkerFaceColor','k', ...
-         'MarkerSize',8)
-
-% Formatting
+errorbar(sorted_centers, mean_mi(sorted_order), ci95_mi(sorted_order), ...
+    '-ko', 'LineWidth', 3, 'MarkerFaceColor', 'k', 'MarkerSize', 8)
 
 xlabel('Frequency (Hz)')
 ylabel('MI z-score')
-
 title('Population synchrony spectrum')
-
 xlim([min(freq_centers)-1 max(freq_centers)+1])
-xticks(freq_centers(sorted_order))
+xticks(sorted_centers)
 xticklabels(freq_band_names(sorted_order))
-
 box off
-set(gca,'FontSize',14)
+set(gca, 'FontSize', 14)
 
 y_lim = ylim;
-
-for col = 1:numel(freq_centers)
-    if signrank(MI_zscore(:,col))<0.05
-        text(freq_centers(sorted_order(col)), y_lim(2)+1, '*')
+for sorted_n = 1:nBands
+    band_n = sorted_order(sorted_n);
+    values = MI_zscore(:, band_n);
+    values = values(~isnan(values));
+    if numel(values) > 1 && signrank(values) < 0.05
+        text(sorted_centers(sorted_n), y_lim(2) + 1, '*')
     end
 end
-ylim([y_lim(1) y_lim(2)+2])
-plot([0 15], [0 0], ':k')
+ylim([y_lim(1) y_lim(2) + 2])
+plot(xlim, [0 0], ':k')
+plot(xlim, [2 2], ':k')
 
-plot([0 15], [2 2], ':k')
+%% Repeated-measures statistics across frequency bands
+% Only complete pairs can enter MATLAB's repeated-measures ANOVA.
+complete_pairs = all(~isnan(MI_zscore), 2);
+MI_complete = MI_zscore(complete_pairs, :);
+assert(size(MI_complete, 1) >= 2, ...
+    'At least two animal pairs with all frequency bands are required.');
 
+band_variable_names = compose('Band%d', 1:nBands);
+rm_data = array2table(MI_complete, 'VariableNames', band_variable_names);
+% Categorical makes this an omnibus band effect (nBands - 1 df), rather
+% than a one-df linear trend across the arbitrary band numbers.
+within_design = table(categorical((1:nBands)'), ...
+    'VariableNames', {'FrequencyBand'});
 
-%% Fig 6I: Paired comparison against first frequency band (need to be added manually to the figure)
-% compares every band to band #1 across animals/sessions
-
-close all
-
-nAnimals = numel(mi_structure);
-
-% Frequency info
-
-freq_ranges  = mi_structure(1).freq_pow_range;
-freq_centers = mean(freq_ranges,2);
-
-%%%%%%%%%%%%%%%%%%%%%
-%%%% Build matrix %%%
-%%%%%%%%%%%%%%%%%%%%%
-
-MI_zscore = nan(nAnimals, numel(freq_centers));
-
-for i = 1:nAnimals
-
-    MI_zscore(i,:) = mi_structure(i).mi_global_per_freq(:,2);
-
-end
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%%%% Reference group = first frequency band %%%%%%
-%%%%% Select other column if needed          %%%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-reference_band = MI_zscore(:,1);
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%% Compuite paired statistics %%%%%
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-
-p_values = nan(numel(freq_centers)-1,1);
-t_stats  = nan(numel(freq_centers)-1,1);
+rm_model = fitrm(rm_data, sprintf('Band1-Band%d ~ 1', nBands), ...
+    'WithinDesign', within_design);
+rm_anova = ranova(rm_model, 'WithinModel', 'FrequencyBand');
 
 disp(' ')
-disp('Paired t-tests vs first frequency band')
-disp('--------------------------------------')
+disp('Repeated-measures ANOVA across frequency bands')
+disp('------------------------------------------------')
+disp(rm_anova)
 
-for f = 2:numel(freq_centers)
+%% Planned paired post-hoc comparisons against the first band
+% A two-level repeated-measures comparison is a paired t-test. Here it is
+% applied to pair-level means and followed by Holm correction for testing
+% several bands against the same reference.
+reference_band_n = 1;
+comparison_bands = setdiff(1:nBands, reference_band_n, 'stable');
+nComparisons = numel(comparison_bands);
 
-    comparison_band = MI_zscore(:,f);
+p_raw = nan(nComparisons, 1);
+t_stats = nan(nComparisons, 1);
+degrees_freedom = nan(nComparisons, 1);
+n_complete_pairs = zeros(nComparisons, 1);
+comparison_names = strings(nComparisons, 1);
 
-    [~,p,~,stats] = ttest(comparison_band- reference_band);
+for comparison_n = 1:nComparisons
+    band_n = comparison_bands(comparison_n);
+    valid_pairs = ~isnan(MI_zscore(:, reference_band_n)) & ...
+        ~isnan(MI_zscore(:, band_n));
+    differences = MI_zscore(valid_pairs, band_n) - ...
+        MI_zscore(valid_pairs, reference_band_n);
 
-    p_values(f-1) = p;
-    t_stats(f-1)  = stats.tstat;
+    n_complete_pairs(comparison_n) = numel(differences);
+    comparison_names(comparison_n) = sprintf('%s vs %s', ...
+        freq_band_names{band_n}, freq_band_names{reference_band_n});
 
-    fprintf('%s vs %s --> t(%d)=%.3f, p=%.5f\n', ...
-        freq_band_names{f}, ...
-        freq_band_names{1}, ...
-        stats.df, ...
-        stats.tstat, ...
-        p);
+    if numel(differences) >= 2
+        [~, p_raw(comparison_n), ~, stats] = ttest(differences);
+        t_stats(comparison_n) = stats.tstat;
+        degrees_freedom(comparison_n) = stats.df;
+    end
+end
 
+p_holm = local_holm_adjust(p_raw);
+posthoc_results = table(comparison_names, n_complete_pairs, t_stats, ...
+    degrees_freedom, p_raw, p_holm, ...
+    'VariableNames', {'Comparison', 'NPairs', 'TStatistic', 'DF', ...
+                      'PRaw', 'PHolm'});
+
+disp(' ')
+disp('Pair-level post-hoc comparisons against the first frequency band')
+disp('----------------------------------------------------------------')
+disp(posthoc_results)
+
+function adjusted_p = local_holm_adjust(p_values)
+%LOCAL_HOLM_ADJUST Holm step-down family-wise error correction.
+adjusted_p = nan(size(p_values));
+valid = ~isnan(p_values);
+valid_p = p_values(valid);
+if isempty(valid_p)
+    return
+end
+
+[sorted_p, order] = sort(valid_p);
+nTests = numel(sorted_p);
+sorted_adjusted = (nTests - (1:nTests)' + 1) .* sorted_p;
+sorted_adjusted = min(1, cummax(sorted_adjusted));
+
+unsorted_adjusted = nan(nTests, 1);
+unsorted_adjusted(order) = sorted_adjusted;
+adjusted_p(valid) = unsorted_adjusted;
 end
