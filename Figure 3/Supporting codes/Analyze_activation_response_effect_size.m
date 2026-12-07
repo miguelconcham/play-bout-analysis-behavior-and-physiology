@@ -27,6 +27,10 @@
 % over the behavior window, and the effect is the trough-neuron mean minus
 % the peak-neuron mean.
 %
+% Cohen's d between trough-locked and peak-locked neurons uses those same
+% behavior-window means. It is calculated separately for play and non-play,
+% and again for every behavior label.
+%
 % Required checkpoint, produced by
 % Estiamte_activation_index_and_other_variables.m:
 %   activation_index_A1_A7.mat
@@ -438,6 +442,8 @@ fprintf(['Complementary paired Cohen''s d_z (play - non-play); ' ...
 cohens = empty_cohens_result(n_areas,n_animals,n_time);
 n_cohens_types = numel(cohens.type_codes);
 mean_effect = empty_mean_effect(n_areas,n_animals);
+class_contrast = empty_class_contrast( ...
+    n_areas,n_animals,n_selected_behaviors);
 for area_number = 1:n_areas
     source_area = selected_area_index(area_number);
     response_stack = [];
@@ -481,6 +487,11 @@ for area_number = 1:n_areas
     mean_effect = assign_mean_effect_area(mean_effect,area_number, ...
         play_scalar,nonplay_scalar,reference_type,animal_for_row, ...
         animal_ids);
+    behavior_scalar = mean( ...
+        response_stack(:,:,response_index),3,'omitmissing');
+    class_contrast = assign_class_contrast_area(class_contrast, ...
+        area_number,play_scalar,nonplay_scalar,behavior_scalar, ...
+        reference_type,animal_for_row,animal_ids);
 
     for type_number = 1:n_cohens_types
         type_mask = reference_type == cohens.type_codes(type_number);
@@ -683,6 +694,98 @@ title(['Bars: pooled mean effect during behavior; points: ' ...
 print_figure_both(figure_handle,output_folder, ...
     'pooled_mean_effect_during_behavior_bars',settings);
 
+%% Cohen's d between trough-locked and peak-locked neurons
+class_contrast_table = build_class_contrast_table( ...
+    class_contrast,selected_area_names,condition_names);
+writetable(class_contrast_table,fullfile(output_folder, ...
+    'trough_peak_cohens_d_by_behavior_type.csv'));
+class_contrast_behavior_table = build_class_contrast_behavior_table( ...
+    class_contrast,selected_area_names,selected_behavior_names, ...
+    n_play_behaviors,animal_ids);
+writetable(class_contrast_behavior_table,fullfile(output_folder, ...
+    'trough_peak_cohens_d_by_behavior.csv'));
+disp(class_contrast_table)
+
+class_contrast_values = [class_contrast.pooled_d(:); ...
+    class_contrast.loao_d(:)];
+class_contrast_values = class_contrast_values( ...
+    isfinite(class_contrast_values));
+if isempty(class_contrast_values)
+    class_contrast_limits = [-1 1];
+else
+    class_contrast_limits = padded_limits(class_contrast_values, ...
+        settings.shared_y_padding_fraction);
+end
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 0.62]);
+bar_handles = bar(class_contrast.pooled_d,'grouped');
+hold on
+for condition_number = 1:n_conditions
+    bar_handles(condition_number).FaceColor = ...
+        condition_colors(condition_number,:);
+    bar_handles(condition_number).EdgeColor = 'none';
+end
+for condition_number = 1:n_conditions
+    for excluded_animal = 1:n_animals
+        if n_animals == 1
+            jitter = 0;
+        else
+            jitter = (excluded_animal-(n_animals+1)/2)*0.035;
+        end
+        scatter((1:n_areas)+bar_offsets(condition_number)+jitter, ...
+            reshape(class_contrast.loao_d( ...
+            :,condition_number,excluded_animal),1,n_areas), ...
+            28,[0.35 0.35 0.35],'filled','MarkerEdgeColor','w', ...
+            'LineWidth',0.4);
+    end
+end
+yline(0,'k:');
+xlim([0.45,n_areas+0.55])
+ylim(class_contrast_limits)
+xticks(1:n_areas)
+xticklabels(selected_area_names)
+ylabel({'Cohen''s d','trough - peak, 0-5 s'})
+legend(bar_handles,cellstr(condition_names),'Location','best')
+title(['Bars: pooled Cohen''s d between trough and peak neurons; ' ...
+    'points: leave-one-animal-out'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_trough_vs_peak_cohens_d_by_behavior_type_bars',settings);
+
+behavior_d_values = class_contrast.behavior_d(isfinite( ...
+    class_contrast.behavior_d));
+if isempty(behavior_d_values)
+    behavior_d_limits = [-1 1];
+else
+    behavior_d_limits = padded_limits(behavior_d_values, ...
+        settings.shared_y_padding_fraction);
+end
+behavior_colors = repmat(condition_colors(2,:),n_selected_behaviors,1);
+behavior_colors(play_positions,:) = repmat( ...
+    condition_colors(1,:),n_play_behaviors,1);
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 1]);
+tiledlayout(n_areas,1,'TileSpacing','compact','Padding','compact');
+for area_number = 1:n_areas
+    nexttile
+    behavior_bars = bar(class_contrast.behavior_d(area_number,:));
+    behavior_bars.FaceColor = 'flat';
+    behavior_bars.CData = behavior_colors;
+    behavior_bars.EdgeColor = 'none';
+    hold on
+    xline(n_play_behaviors+0.5,'k-','LineWidth',1);
+    yline(0,'k:');
+    ylim(behavior_d_limits)
+    xlim([0.5,n_selected_behaviors+0.5])
+    xticks(1:n_selected_behaviors)
+    xticklabels(selected_behavior_names)
+    xtickangle(70)
+    ylabel(selected_area_names(area_number))
+end
+sgtitle(['Cohen''s d between trough-locked and peak-locked neurons ' ...
+    'for each behavior; play left of the line, non-play right'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_trough_vs_peak_cohens_d_by_behavior',settings);
+
 %% Save analysis bundle and documentation
 save(fullfile(output_folder, ...
     'pooled_normalized_response_effect_size_results.mat'), ...
@@ -703,7 +806,8 @@ save(fullfile(output_folder, ...
     'behavior_table','condition_table','summary_table', ...
     'interaction_table','cohens','cohens_table', ...
     'cohens_summary_table','mean_effect','mean_effect_table', ...
-    'mean_effect_report_table','-v7.3');
+    'mean_effect_report_table','class_contrast','class_contrast_table', ...
+    'class_contrast_behavior_table','-v7.3');
 
 write_analysis_readme(output_folder,settings,selected_area_names, ...
     animal_ids,play_behavior_indices,nonplay_behavior_indices);
@@ -1549,6 +1653,250 @@ table_out = table(out_area,out_condition,out_peak,out_trough,out_effect, ...
     'DirectionAlignedMeanEffect0to5s','NFiniteLOAOEstimates'});
 end
 
+function result = empty_class_contrast(n_areas,n_animals,n_behaviors)
+result = struct;
+n_conditions = 2;
+result.pooled_d = nan(n_areas,n_conditions);
+result.loao_d = nan(n_areas,n_conditions,n_animals);
+result.pooled_g = nan(n_areas,n_conditions);
+result.pooled_mean_trough = nan(n_areas,n_conditions);
+result.pooled_mean_peak = nan(n_areas,n_conditions);
+result.pooled_sd_trough = nan(n_areas,n_conditions);
+result.pooled_sd_peak = nan(n_areas,n_conditions);
+result.pooled_n_trough = zeros(n_areas,n_conditions);
+result.pooled_n_peak = zeros(n_areas,n_conditions);
+result.loao_n_trough = zeros(n_areas,n_conditions,n_animals);
+result.loao_n_peak = zeros(n_areas,n_conditions,n_animals);
+result.behavior_d = nan(n_areas,n_behaviors);
+result.behavior_g = nan(n_areas,n_behaviors);
+result.behavior_n_trough = zeros(n_areas,n_behaviors);
+result.behavior_n_peak = zeros(n_areas,n_behaviors);
+result.behavior_loao_d = nan(n_areas,n_behaviors,n_animals);
+end
+
+function result = assign_class_contrast_area(result,area_number, ...
+        play_scalar,nonplay_scalar,behavior_scalar,type_index, ...
+        animal_for_row,animal_ids)
+condition_values = {play_scalar(:),nonplay_scalar(:)};
+trough = type_index == 2;
+peak = type_index == 1;
+for condition_number = 1:numel(condition_values)
+    values = condition_values{condition_number};
+    stats = independent_cohens_d(values(trough),values(peak));
+    result = store_class_contrast(result,area_number, ...
+        condition_number,0,stats);
+    for animal_number = 1:numel(animal_ids)
+        retained = animal_for_row ~= animal_ids(animal_number);
+        stats = independent_cohens_d( ...
+            values(trough & retained),values(peak & retained));
+        result = store_class_contrast(result,area_number, ...
+            condition_number,animal_number,stats);
+    end
+end
+for behavior_number = 1:size(behavior_scalar,2)
+    values = behavior_scalar(:,behavior_number);
+    stats = independent_cohens_d(values(trough),values(peak));
+    result.behavior_d(area_number,behavior_number) = stats.d;
+    result.behavior_g(area_number,behavior_number) = stats.g;
+    result.behavior_n_trough(area_number,behavior_number) = ...
+        stats.n_trough;
+    result.behavior_n_peak(area_number,behavior_number) = stats.n_peak;
+    for animal_number = 1:numel(animal_ids)
+        retained = animal_for_row ~= animal_ids(animal_number);
+        stats = independent_cohens_d( ...
+            values(trough & retained),values(peak & retained));
+        result.behavior_loao_d(area_number,behavior_number, ...
+            animal_number) = stats.d;
+    end
+end
+end
+
+function result = store_class_contrast(result,area_number, ...
+        condition_number,animal_number,stats)
+if animal_number == 0
+    result.pooled_d(area_number,condition_number) = stats.d;
+    result.pooled_g(area_number,condition_number) = stats.g;
+    result.pooled_mean_trough(area_number,condition_number) = ...
+        stats.mean_trough;
+    result.pooled_mean_peak(area_number,condition_number) = ...
+        stats.mean_peak;
+    result.pooled_sd_trough(area_number,condition_number) = ...
+        stats.sd_trough;
+    result.pooled_sd_peak(area_number,condition_number) = stats.sd_peak;
+    result.pooled_n_trough(area_number,condition_number) = ...
+        stats.n_trough;
+    result.pooled_n_peak(area_number,condition_number) = stats.n_peak;
+else
+    result.loao_d(area_number,condition_number,animal_number) = stats.d;
+    result.loao_n_trough(area_number,condition_number,animal_number) = ...
+        stats.n_trough;
+    result.loao_n_peak(area_number,condition_number,animal_number) = ...
+        stats.n_peak;
+end
+end
+
+function stats = independent_cohens_d(trough_values,peak_values)
+trough_values = double(trough_values(isfinite(trough_values)));
+peak_values = double(peak_values(isfinite(peak_values)));
+stats = struct;
+stats.n_trough = numel(trough_values);
+stats.n_peak = numel(peak_values);
+stats.mean_trough = NaN;
+stats.mean_peak = NaN;
+stats.sd_trough = NaN;
+stats.sd_peak = NaN;
+stats.pooled_sd = NaN;
+stats.d = NaN;
+stats.g = NaN;
+if stats.n_trough == 0 || stats.n_peak == 0
+    return
+end
+stats.mean_trough = mean(trough_values);
+stats.mean_peak = mean(peak_values);
+if stats.n_trough < 2 || stats.n_peak < 2
+    return
+end
+stats.sd_trough = std(trough_values,0);
+stats.sd_peak = std(peak_values,0);
+degrees_of_freedom = stats.n_trough+stats.n_peak-2;
+stats.pooled_sd = sqrt(((stats.n_trough-1)*stats.sd_trough^2 ...
+    +(stats.n_peak-1)*stats.sd_peak^2)/degrees_of_freedom);
+if stats.pooled_sd > 0
+    stats.d = (stats.mean_trough-stats.mean_peak)/stats.pooled_sd;
+    stats.g = (1-3/(4*degrees_of_freedom-1))*stats.d;
+end
+end
+
+function table_out = build_class_contrast_table( ...
+        class_contrast,area_names,condition_names)
+out_area = strings(0,1);
+out_condition = strings(0,1);
+out_d = zeros(0,1);
+out_g = zeros(0,1);
+out_mean_trough = zeros(0,1);
+out_mean_peak = zeros(0,1);
+out_sd_trough = zeros(0,1);
+out_sd_peak = zeros(0,1);
+out_n_trough = zeros(0,1);
+out_n_peak = zeros(0,1);
+out_loao_min = zeros(0,1);
+out_loao_max = zeros(0,1);
+out_deviation = zeros(0,1);
+out_same_sign = false(0,1);
+out_aligned = zeros(0,1);
+out_n_loao = zeros(0,1);
+for aa = 1:numel(area_names)
+    for cc = 1:numel(condition_names)
+        pooled_value = class_contrast.pooled_d(aa,cc);
+        values = reshape(class_contrast.loao_d(aa,cc,:),[],1);
+        valid = isfinite(values);
+        values = values(valid);
+        direction = 1;
+        if cc == 2
+            direction = -1;
+        end
+        out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+        out_condition(end+1,1) = condition_names(cc); %#ok<AGROW>
+        out_d(end+1,1) = pooled_value; %#ok<AGROW>
+        out_g(end+1,1) = class_contrast.pooled_g(aa,cc); %#ok<AGROW>
+        out_mean_trough(end+1,1) = ...
+            class_contrast.pooled_mean_trough(aa,cc); %#ok<AGROW>
+        out_mean_peak(end+1,1) = ...
+            class_contrast.pooled_mean_peak(aa,cc); %#ok<AGROW>
+        out_sd_trough(end+1,1) = ...
+            class_contrast.pooled_sd_trough(aa,cc); %#ok<AGROW>
+        out_sd_peak(end+1,1) = ...
+            class_contrast.pooled_sd_peak(aa,cc); %#ok<AGROW>
+        out_n_trough(end+1,1) = ...
+            class_contrast.pooled_n_trough(aa,cc); %#ok<AGROW>
+        out_n_peak(end+1,1) = class_contrast.pooled_n_peak(aa,cc); %#ok<AGROW>
+        out_aligned(end+1,1) = direction*pooled_value; %#ok<AGROW>
+        out_n_loao(end+1,1) = numel(values); %#ok<AGROW>
+        if isempty(values)
+            out_loao_min(end+1,1) = NaN; %#ok<AGROW>
+            out_loao_max(end+1,1) = NaN; %#ok<AGROW>
+            out_deviation(end+1,1) = NaN; %#ok<AGROW>
+            out_same_sign(end+1,1) = false; %#ok<AGROW>
+        else
+            out_loao_min(end+1,1) = min(values); %#ok<AGROW>
+            out_loao_max(end+1,1) = max(values); %#ok<AGROW>
+            out_deviation(end+1,1) = max( ...
+                abs(values-pooled_value)); %#ok<AGROW>
+            out_same_sign(end+1,1) = all( ...
+                sign(values) == sign(pooled_value)); %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_condition,out_d,out_g,out_mean_trough, ...
+    out_mean_peak,out_sd_trough,out_sd_peak,out_n_trough,out_n_peak, ...
+    out_loao_min,out_loao_max,out_deviation,out_same_sign,out_aligned, ...
+    out_n_loao,'VariableNames',{'Area','Condition','CohensDTroughMinusPeak', ...
+    'HedgesGTroughMinusPeak','MeanTrough0to5s','MeanPeak0to5s', ...
+    'SDTrough','SDPeak','NTroughNeurons','NPeakNeurons', ...
+    'LOAOCohensDMin','LOAOCohensDMax', ...
+    'MaximumAbsoluteLOAODeviationFromPooled', ...
+    'AllLOAOEstimatesRetainPooledSign', ...
+    'DirectionAlignedCohensD0to5s','NFiniteLOAOEstimates'});
+end
+
+function table_out = build_class_contrast_behavior_table( ...
+        class_contrast,area_names,behavior_names,n_play,animal_ids)
+out_area = strings(0,1);
+out_condition = strings(0,1);
+out_behavior = strings(0,1);
+out_d = zeros(0,1);
+out_g = zeros(0,1);
+out_n_trough = zeros(0,1);
+out_n_peak = zeros(0,1);
+out_loao_min = zeros(0,1);
+out_loao_max = zeros(0,1);
+out_same_sign = false(0,1);
+for aa = 1:numel(area_names)
+    for bb = 1:numel(behavior_names)
+        if bb <= n_play
+            condition = "Play";
+        else
+            condition = "Non-play";
+        end
+        pooled_value = class_contrast.behavior_d(aa,bb);
+        values = reshape(class_contrast.behavior_loao_d(aa,bb,:),[],1);
+        valid = isfinite(values);
+        values = values(valid);
+        out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+        out_condition(end+1,1) = condition; %#ok<AGROW>
+        out_behavior(end+1,1) = behavior_names(bb); %#ok<AGROW>
+        out_d(end+1,1) = pooled_value; %#ok<AGROW>
+        out_g(end+1,1) = class_contrast.behavior_g(aa,bb); %#ok<AGROW>
+        out_n_trough(end+1,1) = ...
+            class_contrast.behavior_n_trough(aa,bb); %#ok<AGROW>
+        out_n_peak(end+1,1) = ...
+            class_contrast.behavior_n_peak(aa,bb); %#ok<AGROW>
+        if isempty(values)
+            out_loao_min(end+1,1) = NaN; %#ok<AGROW>
+            out_loao_max(end+1,1) = NaN; %#ok<AGROW>
+            out_same_sign(end+1,1) = false; %#ok<AGROW>
+        else
+            out_loao_min(end+1,1) = min(values); %#ok<AGROW>
+            out_loao_max(end+1,1) = max(values); %#ok<AGROW>
+            out_same_sign(end+1,1) = all( ...
+                sign(values) == sign(pooled_value)); %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_condition,out_behavior,out_d,out_g, ...
+    out_n_trough,out_n_peak,out_loao_min,out_loao_max,out_same_sign, ...
+    'VariableNames',{'Area','Condition','Behavior', ...
+    'CohensDTroughMinusPeak','HedgesGTroughMinusPeak', ...
+    'NTroughNeurons','NPeakNeurons','LOAOCohensDMin','LOAOCohensDMax', ...
+    'AllLOAOEstimatesRetainPooledSign'});
+% animal_ids documents the exclusions represented by the LOAO range.
+if isempty(animal_ids)
+    table_out.NAnimals = zeros(height(table_out),1);
+else
+    table_out.NAnimals = repmat(numel(animal_ids),height(table_out),1);
+end
+end
+
 function write_analysis_readme(output_folder,settings,area_names, ...
         animal_ids,play_indices,nonplay_indices)
 file_name = fullfile(output_folder, ...
@@ -1611,6 +1959,14 @@ fprintf(file_id,['Each neuron is averaged from %g to %g s after its ' ...
     'mean_effect_during_behavior_for_reporting.csv collects that value, ' ...
     'the two class means, neuron counts, and the LOAO range for the ' ...
     'text.\n\n'],settings.response_window_seconds);
+fprintf(file_id,'COHEN''S D BETWEEN TROUGH AND PEAK NEURONS\n\n');
+fprintf(file_id,['For each behavior type, Cohen''s d divides the ' ...
+    'trough-minus-peak difference of neuron means by the pooled ' ...
+    'within-class SD. Positive values mean higher trough-neuron ' ...
+    'activity. The behavior-type bars show play and non-play. The ' ...
+    'behavior figure repeats the contrast for every behavior label. ' ...
+    'Both use the %g to %g s window.\n\n'], ...
+    settings.response_window_seconds);
 fprintf(file_id,'Analysis areas: %s\n',strjoin(area_names,', '));
 fprintf(file_id,'Animals (%d): %s\n',numel(animal_ids), ...
     strjoin(animal_ids,', '));
