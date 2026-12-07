@@ -17,6 +17,12 @@
 % estimates overlap and are not treated as independent replicates or used
 % for inferential tests.
 %
+% A complementary paired Cohen's d compares play with non-play within each
+% cell type. It does not replace the trough-minus-peak figures. For each
+% neuron, the available play labels are averaged and the available non-play
+% labels are averaged. Cohen's d_z is the mean within-neuron
+% play-minus-non-play difference divided by the SD of those differences.
+%
 % Required checkpoint, produced by
 % Estiamte_activation_index_and_other_variables.m:
 %   activation_index_A1_A7.mat
@@ -420,6 +426,195 @@ sgtitle(['Diamonds: original pooled effect; gray: LOAO sensitivity ' ...
 print_figure_both(figure_handle,output_folder, ...
     'pooled_and_LOAO_trough_minus_peak_scalar_effects',settings);
 
+%% Complementary paired Cohen's d: play versus non-play
+% Neuron rows are aligned across behavior labels. Each neuron's play and
+% non-play values average the labels available for that neuron.
+fprintf(['Complementary paired Cohen''s d_z (play - non-play); ' ...
+    'normalized-response figures are unchanged.\n']);
+cohens = empty_cohens_result(n_areas,n_animals,n_time);
+n_cohens_types = numel(cohens.type_codes);
+for area_number = 1:n_areas
+    source_area = selected_area_index(area_number);
+    response_stack = [];
+    reference_type = [];
+    reference_sessions = strings(0,1);
+    animal_for_row = strings(0,1);
+    n_neurons = 0;
+    area_initialized = false;
+    for behavior_position = 1:n_selected_behaviors
+        source_behavior = behavior_indices(behavior_position);
+        [responses,type_index,sessions] = activation_block( ...
+            all_activation_order,source_behavior,source_area,n_time);
+        if ~area_initialized
+            n_neurons = size(responses,1);
+            response_stack = nan(n_neurons,n_selected_behaviors,n_time);
+            reference_type = type_index;
+            reference_sessions = sessions;
+            animal_for_row = biological_animal_id(sessions);
+            area_initialized = true;
+        elseif size(responses,1) ~= n_neurons ...
+                || ~isequal(type_index,reference_type) ...
+                || ~isequal(sessions,reference_sessions)
+            error(['Neuron rows are not aligned across behaviors ' ...
+                'in %s.'],selected_area_names(area_number));
+        end
+        response_stack(:,behavior_position,:) = reshape( ...
+            responses,n_neurons,1,n_time);
+    end
+
+    play_curve = reshape(mean(response_stack(:,play_positions,:), ...
+        2,'omitmissing'),n_neurons,n_time);
+    nonplay_curve = reshape(mean(response_stack(:,nonplay_positions,:), ...
+        2,'omitmissing'),n_neurons,n_time);
+    play_scalar = mean(play_curve(:,response_index),2,'omitmissing');
+    nonplay_scalar = mean(nonplay_curve(:,response_index),2,'omitmissing');
+    paired_neuron = isfinite(play_scalar) & isfinite(nonplay_scalar);
+    play_behavior_count = sum(any(isfinite( ...
+        response_stack(:,play_positions,response_index)),3),2);
+    nonplay_behavior_count = sum(any(isfinite( ...
+        response_stack(:,nonplay_positions,response_index)),3),2);
+
+    for type_number = 1:n_cohens_types
+        type_mask = reference_type == cohens.type_codes(type_number);
+        stats = paired_contrast_stats( ...
+            play_scalar(type_mask),nonplay_scalar(type_mask));
+        cohens = assign_cohens_estimate(cohens,'pooled', ...
+            area_number,type_number,0,stats, ...
+            mean_or_nan(play_behavior_count(type_mask & paired_neuron)), ...
+            mean_or_nan(nonplay_behavior_count( ...
+            type_mask & paired_neuron)));
+        [d_z_time,n_time_values] = paired_dz_time( ...
+            play_curve(type_mask,:),nonplay_curve(type_mask,:));
+        cohens.pooled_dz_time(area_number,type_number,:) = d_z_time;
+        cohens.pooled_dz_time_n(area_number,type_number,:) = n_time_values;
+        fprintf(['Paired Cohen''s d_z, %s, %s: %.3f ' ...
+            '(N=%d neurons)\n'], ...
+            selected_area_names(area_number), ...
+            cohens.type_names(type_number),stats.d_z,stats.n);
+
+        for excluded_animal = 1:n_animals
+            retained = type_mask & animal_for_row ~= ...
+                animal_ids(excluded_animal);
+            stats = paired_contrast_stats( ...
+                play_scalar(retained),nonplay_scalar(retained));
+            cohens = assign_cohens_estimate(cohens,'loao', ...
+                area_number,type_number,excluded_animal,stats, ...
+                mean_or_nan(play_behavior_count( ...
+                retained & paired_neuron)), ...
+                mean_or_nan(nonplay_behavior_count( ...
+                retained & paired_neuron)));
+            [d_z_time,n_time_values] = paired_dz_time( ...
+                play_curve(retained,:),nonplay_curve(retained,:));
+            cohens.loao_dz_time(area_number,type_number, ...
+                excluded_animal,:) = d_z_time;
+            cohens.loao_dz_time_n(area_number,type_number, ...
+                excluded_animal,:) = n_time_values;
+        end
+    end
+end
+
+cohens_table = build_cohens_detail_table( ...
+    cohens,selected_area_names,animal_ids);
+writetable(cohens_table,fullfile(output_folder, ...
+    'play_nonplay_cohens_d_by_cell_type.csv'));
+cohens_summary_table = build_cohens_summary_table( ...
+    cohens,selected_area_names);
+writetable(cohens_summary_table,fullfile(output_folder, ...
+    'play_nonplay_cohens_d_LOAO_summary.csv'));
+disp(cohens_summary_table)
+
+%% Figure 4: time-resolved paired Cohen's d_z
+cohens_time_limits = shared_area_limits( ...
+    cohens.pooled_dz_time,settings.shared_y_padding_fraction, ...
+    cohens.loao_dz_time);
+cohens_colors = [0.10 0.35 0.80;0.90 0.35 0.05;0.15 0.55 0.35];
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 1]);
+tiledlayout(n_areas,n_cohens_types,'TileSpacing','compact', ...
+    'Padding','compact');
+for area_number = 1:n_areas
+    for type_number = 1:n_cohens_types
+        nexttile
+        hold on
+        for excluded_animal = 1:n_animals
+            curve = reshape(cohens.loao_dz_time( ...
+                area_number,type_number,excluded_animal,:),1,n_time);
+            plot(response_time,curve,'-','Color',[0.75 0.75 0.75], ...
+                'LineWidth',0.8);
+        end
+        pooled_curve = reshape(cohens.pooled_dz_time( ...
+            area_number,type_number,:),1,n_time);
+        plot(response_time,pooled_curve,'-', ...
+            'Color',cohens_colors(type_number,:),'LineWidth',2.2);
+        xline(0,'k:');
+        xline(5,'k:');
+        yline(0,'k:');
+        xlim([response_time(1),response_time(end)])
+        ylim(cohens_time_limits(area_number,:))
+        if area_number == 1
+            title(cohens.type_names(type_number))
+        end
+        if type_number == 1
+            ylabel({selected_area_names(area_number), ...
+                'Paired Cohen''s d_z','play - non-play'})
+        end
+        if area_number == n_areas
+            xlabel('Warped time (s)')
+        end
+    end
+end
+sgtitle(['Complementary paired Cohen''s d_z. Gray: pooled neurons ' ...
+    'after excluding one animal; color: original pooled estimate'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_and_LOAO_play_minus_nonplay_cohens_dz_time_courses',settings);
+
+%% Figure 5: scalar 0-5 s paired Cohen's d_z
+cohens_scalar_values = [cohens.pooled_dz(:);cohens.loao_dz(:)];
+cohens_scalar_values = cohens_scalar_values(isfinite(cohens_scalar_values));
+if isempty(cohens_scalar_values)
+    cohens_scalar_limits = [-1 1];
+else
+    cohens_scalar_limits = padded_limits(cohens_scalar_values, ...
+        settings.shared_y_padding_fraction);
+end
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 0.62]);
+tiledlayout(1,n_areas,'TileSpacing','compact','Padding','compact');
+for area_number = 1:n_areas
+    nexttile
+    hold on
+    for excluded_animal = 1:n_animals
+        values = reshape(cohens.loao_dz(area_number,:,excluded_animal), ...
+            1,n_cohens_types);
+        plot(1:n_cohens_types,values,'-','Color',[0.78 0.78 0.78], ...
+            'LineWidth',0.7);
+        scatter(1:n_cohens_types,values,32,[0.65 0.65 0.65],'filled', ...
+            'MarkerEdgeColor','k','LineWidth',0.4);
+    end
+    pooled_values = cohens.pooled_dz(area_number,:);
+    plot(1:n_cohens_types,pooled_values,'kd','MarkerFaceColor','w', ...
+        'MarkerSize',9,'LineWidth',1.8);
+    yline(0,'k:');
+    xlim([0.55,n_cohens_types+0.45])
+    ylim(cohens_scalar_limits)
+    xticks(1:n_cohens_types)
+    tick_labels = strings(1,n_cohens_types);
+    for type_number = 1:n_cohens_types
+        tick_labels(type_number) = sprintf('%s\nN=%d', ...
+            char(cohens.type_names(type_number)), ...
+            cohens.pooled_n(area_number,type_number));
+    end
+    xticklabels(tick_labels)
+    title(selected_area_names(area_number))
+    if area_number == 1
+        ylabel({'Paired Cohen''s d_z','play - non-play, 0-5 s'})
+    end
+end
+sgtitle(['Diamonds: original pooled paired Cohen''s d_z; gray: LOAO ' ...
+    'sensitivity estimates; normalized-response figures are unchanged'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_and_LOAO_play_minus_nonplay_cohens_dz_scalar',settings);
+
 %% Save analysis bundle and documentation
 save(fullfile(output_folder, ...
     'pooled_normalized_response_effect_size_results.mat'), ...
@@ -438,7 +633,8 @@ save(fullfile(output_folder, ...
     'pooled_direction_aligned','loao_direction_aligned', ...
     'pooled_reversal_interaction','loao_reversal_interaction', ...
     'behavior_table','condition_table','summary_table', ...
-    'interaction_table','-v7.3');
+    'interaction_table','cohens','cohens_table', ...
+    'cohens_summary_table','-v7.3');
 
 write_analysis_readme(output_folder,settings,selected_area_names, ...
     animal_ids,play_behavior_indices,nonplay_behavior_indices);
@@ -802,6 +998,322 @@ print(figure_handle,fullfile(output_folder,[stem,'.svg']), ...
     '-dsvg','-vector');
 end
 
+function cohens = empty_cohens_result(n_areas,n_animals,n_time)
+cohens = struct;
+cohens.type_names = ["Peak-locked";"Trough-locked";"Unlocked"];
+cohens.type_codes = [1 2 3];
+n_types = numel(cohens.type_codes);
+cohens.pooled_dz = nan(n_areas,n_types);
+cohens.loao_dz = nan(n_areas,n_types,n_animals);
+cohens.pooled_dav = nan(n_areas,n_types);
+cohens.loao_dav = nan(n_areas,n_types,n_animals);
+cohens.pooled_gz = nan(n_areas,n_types);
+cohens.loao_gz = nan(n_areas,n_types,n_animals);
+cohens.pooled_n = zeros(n_areas,n_types);
+cohens.loao_n = zeros(n_areas,n_types,n_animals);
+cohens.pooled_mean_play = nan(n_areas,n_types);
+cohens.loao_mean_play = nan(n_areas,n_types,n_animals);
+cohens.pooled_mean_nonplay = nan(n_areas,n_types);
+cohens.loao_mean_nonplay = nan(n_areas,n_types,n_animals);
+cohens.pooled_mean_difference = nan(n_areas,n_types);
+cohens.loao_mean_difference = nan(n_areas,n_types,n_animals);
+cohens.pooled_sd_play = nan(n_areas,n_types);
+cohens.loao_sd_play = nan(n_areas,n_types,n_animals);
+cohens.pooled_sd_nonplay = nan(n_areas,n_types);
+cohens.loao_sd_nonplay = nan(n_areas,n_types,n_animals);
+cohens.pooled_sd_difference = nan(n_areas,n_types);
+cohens.loao_sd_difference = nan(n_areas,n_types,n_animals);
+cohens.pooled_correlation = nan(n_areas,n_types);
+cohens.loao_correlation = nan(n_areas,n_types,n_animals);
+cohens.pooled_mean_n_play_behaviors = nan(n_areas,n_types);
+cohens.loao_mean_n_play_behaviors = nan(n_areas,n_types,n_animals);
+cohens.pooled_mean_n_nonplay_behaviors = nan(n_areas,n_types);
+cohens.loao_mean_n_nonplay_behaviors = nan(n_areas,n_types,n_animals);
+cohens.pooled_dz_time = nan(n_areas,n_types,n_time);
+cohens.loao_dz_time = nan(n_areas,n_types,n_animals,n_time);
+cohens.pooled_dz_time_n = zeros(n_areas,n_types,n_time);
+cohens.loao_dz_time_n = zeros(n_areas,n_types,n_animals,n_time);
+end
+
+function cohens = assign_cohens_estimate(cohens,level,area_number, ...
+        type_number,animal_number,stats,mean_n_play,mean_n_nonplay)
+if strcmp(level,'pooled')
+    cohens.pooled_dz(area_number,type_number) = stats.d_z;
+    cohens.pooled_dav(area_number,type_number) = stats.d_av;
+    cohens.pooled_gz(area_number,type_number) = stats.g_z;
+    cohens.pooled_n(area_number,type_number) = stats.n;
+    cohens.pooled_mean_play(area_number,type_number) = stats.mean_play;
+    cohens.pooled_mean_nonplay(area_number,type_number) = ...
+        stats.mean_nonplay;
+    cohens.pooled_mean_difference(area_number,type_number) = ...
+        stats.mean_difference;
+    cohens.pooled_sd_play(area_number,type_number) = stats.sd_play;
+    cohens.pooled_sd_nonplay(area_number,type_number) = ...
+        stats.sd_nonplay;
+    cohens.pooled_sd_difference(area_number,type_number) = ...
+        stats.sd_difference;
+    cohens.pooled_correlation(area_number,type_number) = ...
+        stats.correlation;
+    cohens.pooled_mean_n_play_behaviors(area_number,type_number) = ...
+        mean_n_play;
+    cohens.pooled_mean_n_nonplay_behaviors(area_number,type_number) = ...
+        mean_n_nonplay;
+else
+    cohens.loao_dz(area_number,type_number,animal_number) = stats.d_z;
+    cohens.loao_dav(area_number,type_number,animal_number) = stats.d_av;
+    cohens.loao_gz(area_number,type_number,animal_number) = stats.g_z;
+    cohens.loao_n(area_number,type_number,animal_number) = stats.n;
+    cohens.loao_mean_play(area_number,type_number,animal_number) = ...
+        stats.mean_play;
+    cohens.loao_mean_nonplay(area_number,type_number,animal_number) = ...
+        stats.mean_nonplay;
+    cohens.loao_mean_difference(area_number,type_number,animal_number) = ...
+        stats.mean_difference;
+    cohens.loao_sd_play(area_number,type_number,animal_number) = ...
+        stats.sd_play;
+    cohens.loao_sd_nonplay(area_number,type_number,animal_number) = ...
+        stats.sd_nonplay;
+    cohens.loao_sd_difference(area_number,type_number,animal_number) = ...
+        stats.sd_difference;
+    cohens.loao_correlation(area_number,type_number,animal_number) = ...
+        stats.correlation;
+    cohens.loao_mean_n_play_behaviors( ...
+        area_number,type_number,animal_number) = mean_n_play;
+    cohens.loao_mean_n_nonplay_behaviors( ...
+        area_number,type_number,animal_number) = mean_n_nonplay;
+end
+end
+
+function stats = paired_contrast_stats(play_values,nonplay_values)
+play_values = double(play_values(:));
+nonplay_values = double(nonplay_values(:));
+if numel(play_values) ~= numel(nonplay_values)
+    error('Play and non-play neuron values are not paired.');
+end
+valid = isfinite(play_values) & isfinite(nonplay_values);
+play_values = play_values(valid);
+nonplay_values = nonplay_values(valid);
+difference = play_values-nonplay_values;
+stats = struct;
+stats.n = numel(difference);
+stats.mean_play = NaN;
+stats.mean_nonplay = NaN;
+stats.mean_difference = NaN;
+stats.sd_play = NaN;
+stats.sd_nonplay = NaN;
+stats.sd_difference = NaN;
+stats.correlation = NaN;
+stats.d_z = NaN;
+stats.d_av = NaN;
+stats.g_z = NaN;
+if stats.n == 0
+    return
+end
+stats.mean_play = mean(play_values);
+stats.mean_nonplay = mean(nonplay_values);
+stats.mean_difference = mean(difference);
+if stats.n < 2
+    return
+end
+stats.sd_play = std(play_values,0);
+stats.sd_nonplay = std(nonplay_values,0);
+stats.sd_difference = std(difference,0);
+if stats.sd_difference > 0
+    stats.d_z = stats.mean_difference/stats.sd_difference;
+    small_sample_correction = 1-3/(4*(stats.n-1)-1);
+    stats.g_z = small_sample_correction*stats.d_z;
+end
+average_sd = (stats.sd_play+stats.sd_nonplay)/2;
+if average_sd > 0
+    stats.d_av = stats.mean_difference/average_sd;
+end
+if stats.sd_play > 0 && stats.sd_nonplay > 0
+    play_centered = play_values-stats.mean_play;
+    nonplay_centered = nonplay_values-stats.mean_nonplay;
+    stats.correlation = sum(play_centered.*nonplay_centered)/ ...
+        sqrt(sum(play_centered.^2)*sum(nonplay_centered.^2));
+end
+end
+
+function [d_z,n_values] = paired_dz_time(play_matrix,nonplay_matrix)
+n_time = size(play_matrix,2);
+if isempty(play_matrix)
+    d_z = nan(1,n_time);
+    n_values = zeros(1,n_time);
+    return
+end
+difference = play_matrix-nonplay_matrix;
+difference(~(isfinite(play_matrix) & isfinite(nonplay_matrix))) = NaN;
+n_values = sum(isfinite(difference),1);
+mean_difference = mean(difference,1,'omitmissing');
+sd_difference = std(difference,0,1,'omitmissing');
+d_z = mean_difference./sd_difference;
+d_z(n_values < 2 | ~(sd_difference > 0)) = NaN;
+end
+
+function value = mean_or_nan(values)
+values = values(isfinite(values));
+if isempty(values)
+    value = NaN;
+else
+    value = mean(values);
+end
+end
+
+function table_out = build_cohens_detail_table(cohens,area_names,animal_ids)
+out_area = strings(0,1);
+out_type = strings(0,1);
+out_estimator = strings(0,1);
+out_excluded = strings(0,1);
+out_n = zeros(0,1);
+out_n_play = zeros(0,1);
+out_n_nonplay = zeros(0,1);
+out_mean_play = zeros(0,1);
+out_mean_nonplay = zeros(0,1);
+out_mean_difference = zeros(0,1);
+out_sd_play = zeros(0,1);
+out_sd_nonplay = zeros(0,1);
+out_sd_difference = zeros(0,1);
+out_correlation = zeros(0,1);
+out_dz = zeros(0,1);
+out_dav = zeros(0,1);
+out_gz = zeros(0,1);
+for aa = 1:numel(area_names)
+    for tt = 1:numel(cohens.type_names)
+        for estimate_number = 0:numel(animal_ids)
+            if estimate_number == 0
+                estimator = "Original pooled";
+                excluded = "";
+                n_values = cohens.pooled_n(aa,tt);
+                n_play = cohens.pooled_mean_n_play_behaviors(aa,tt);
+                n_nonplay = cohens.pooled_mean_n_nonplay_behaviors(aa,tt);
+                mean_play = cohens.pooled_mean_play(aa,tt);
+                mean_nonplay = cohens.pooled_mean_nonplay(aa,tt);
+                mean_difference = cohens.pooled_mean_difference(aa,tt);
+                sd_play = cohens.pooled_sd_play(aa,tt);
+                sd_nonplay = cohens.pooled_sd_nonplay(aa,tt);
+                sd_difference = cohens.pooled_sd_difference(aa,tt);
+                correlation = cohens.pooled_correlation(aa,tt);
+                d_z = cohens.pooled_dz(aa,tt);
+                d_av = cohens.pooled_dav(aa,tt);
+                g_z = cohens.pooled_gz(aa,tt);
+            else
+                estimator = "Pooled LOAO";
+                excluded = animal_ids(estimate_number);
+                n_values = cohens.loao_n(aa,tt,estimate_number);
+                n_play = cohens.loao_mean_n_play_behaviors( ...
+                    aa,tt,estimate_number);
+                n_nonplay = cohens.loao_mean_n_nonplay_behaviors( ...
+                    aa,tt,estimate_number);
+                mean_play = cohens.loao_mean_play(aa,tt,estimate_number);
+                mean_nonplay = cohens.loao_mean_nonplay( ...
+                    aa,tt,estimate_number);
+                mean_difference = cohens.loao_mean_difference( ...
+                    aa,tt,estimate_number);
+                sd_play = cohens.loao_sd_play(aa,tt,estimate_number);
+                sd_nonplay = cohens.loao_sd_nonplay( ...
+                    aa,tt,estimate_number);
+                sd_difference = cohens.loao_sd_difference( ...
+                    aa,tt,estimate_number);
+                correlation = cohens.loao_correlation( ...
+                    aa,tt,estimate_number);
+                d_z = cohens.loao_dz(aa,tt,estimate_number);
+                d_av = cohens.loao_dav(aa,tt,estimate_number);
+                g_z = cohens.loao_gz(aa,tt,estimate_number);
+            end
+            out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+            out_type(end+1,1) = cohens.type_names(tt); %#ok<AGROW>
+            out_estimator(end+1,1) = estimator; %#ok<AGROW>
+            out_excluded(end+1,1) = excluded; %#ok<AGROW>
+            out_n(end+1,1) = n_values; %#ok<AGROW>
+            out_n_play(end+1,1) = n_play; %#ok<AGROW>
+            out_n_nonplay(end+1,1) = n_nonplay; %#ok<AGROW>
+            out_mean_play(end+1,1) = mean_play; %#ok<AGROW>
+            out_mean_nonplay(end+1,1) = mean_nonplay; %#ok<AGROW>
+            out_mean_difference(end+1,1) = mean_difference; %#ok<AGROW>
+            out_sd_play(end+1,1) = sd_play; %#ok<AGROW>
+            out_sd_nonplay(end+1,1) = sd_nonplay; %#ok<AGROW>
+            out_sd_difference(end+1,1) = sd_difference; %#ok<AGROW>
+            out_correlation(end+1,1) = correlation; %#ok<AGROW>
+            out_dz(end+1,1) = d_z; %#ok<AGROW>
+            out_dav(end+1,1) = d_av; %#ok<AGROW>
+            out_gz(end+1,1) = g_z; %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_type,out_estimator,out_excluded,out_n, ...
+    out_n_play,out_n_nonplay,out_mean_play,out_mean_nonplay, ...
+    out_mean_difference,out_sd_play,out_sd_nonplay,out_sd_difference, ...
+    out_correlation,out_dz,out_dav,out_gz,'VariableNames', ...
+    {'Area','CellType','Estimator','ExcludedAnimal','NPairedNeurons', ...
+    'MeanNAvailablePlayBehaviors','MeanNAvailableNonPlayBehaviors', ...
+    'MeanPlayNormalizedResponse0to5s', ...
+    'MeanNonPlayNormalizedResponse0to5s', ...
+    'MeanPlayMinusNonPlay0to5s','SDPlay','SDNonPlay','SDDifference', ...
+    'PlayNonPlayCorrelation','CohensDz','CohensDav','HedgesGz'});
+end
+
+function table_out = build_cohens_summary_table(cohens,area_names)
+out_area = strings(0,1);
+out_type = strings(0,1);
+out_dz = zeros(0,1);
+out_dz_min = zeros(0,1);
+out_dz_max = zeros(0,1);
+out_deviation = zeros(0,1);
+out_same_sign = false(0,1);
+out_n = zeros(0,1);
+out_dav = zeros(0,1);
+out_dav_min = zeros(0,1);
+out_dav_max = zeros(0,1);
+out_gz = zeros(0,1);
+out_n_loao = zeros(0,1);
+for aa = 1:numel(area_names)
+    for tt = 1:numel(cohens.type_names)
+        pooled_value = cohens.pooled_dz(aa,tt);
+        values = reshape(cohens.loao_dz(aa,tt,:),[],1);
+        dav_values = reshape(cohens.loao_dav(aa,tt,:),[],1);
+        valid = isfinite(values);
+        values = values(valid);
+        dav_values = dav_values(valid);
+        out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+        out_type(end+1,1) = cohens.type_names(tt); %#ok<AGROW>
+        out_dz(end+1,1) = pooled_value; %#ok<AGROW>
+        out_n(end+1,1) = cohens.pooled_n(aa,tt); %#ok<AGROW>
+        out_dav(end+1,1) = cohens.pooled_dav(aa,tt); %#ok<AGROW>
+        out_gz(end+1,1) = cohens.pooled_gz(aa,tt); %#ok<AGROW>
+        out_n_loao(end+1,1) = numel(values); %#ok<AGROW>
+        if isempty(values)
+            out_dz_min(end+1,1) = NaN; %#ok<AGROW>
+            out_dz_max(end+1,1) = NaN; %#ok<AGROW>
+            out_deviation(end+1,1) = NaN; %#ok<AGROW>
+            out_same_sign(end+1,1) = false; %#ok<AGROW>
+        else
+            out_dz_min(end+1,1) = min(values); %#ok<AGROW>
+            out_dz_max(end+1,1) = max(values); %#ok<AGROW>
+            out_deviation(end+1,1) = max(abs(values-pooled_value)); %#ok<AGROW>
+            out_same_sign(end+1,1) = all( ...
+                sign(values) == sign(pooled_value)); %#ok<AGROW>
+        end
+        if isempty(dav_values)
+            out_dav_min(end+1,1) = NaN; %#ok<AGROW>
+            out_dav_max(end+1,1) = NaN; %#ok<AGROW>
+        else
+            out_dav_min(end+1,1) = min(dav_values,[],'omitmissing'); %#ok<AGROW>
+            out_dav_max(end+1,1) = max(dav_values,[],'omitmissing'); %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_type,out_dz,out_dz_min,out_dz_max, ...
+    out_deviation,out_same_sign,out_n,out_dav,out_dav_min,out_dav_max, ...
+    out_gz,out_n_loao,'VariableNames',{'Area','CellType', ...
+    'OriginalPooledCohensDz','PooledLOAOCohensDzMin', ...
+    'PooledLOAOCohensDzMax','MaximumAbsoluteLOAODeviationFromPooled', ...
+    'AllLOAOEstimatesRetainPooledSign','NPairedNeurons', ...
+    'OriginalPooledCohensDav','PooledLOAOCohensDavMin', ...
+    'PooledLOAOCohensDavMax','OriginalPooledHedgesGz', ...
+    'NFiniteLOAOEstimates'});
+end
+
 function write_analysis_readme(output_folder,settings,area_names, ...
         animal_ids,play_indices,nonplay_indices)
 file_name = fullfile(output_folder, ...
@@ -838,6 +1350,24 @@ fprintf(file_id,['For each LOAO estimate, one biological animal''s neurons ' ...
 fprintf(file_id,['LOAO estimates overlap strongly. They are sensitivity ' ...
     'estimates, not independent replicates, confidence limits, or inputs ' ...
     'to an inferential test.\n\n']);
+fprintf(file_id,'COMPLEMENTARY PAIRED COHEN''S D\n\n');
+fprintf(file_id,['This comparison does not replace the trough-minus-peak ' ...
+    'normalized-response figures.\n']);
+fprintf(file_id,['Within peak-locked, trough-locked, and unlocked neurons, ' ...
+    'every neuron contributes the mean of its available play labels and ' ...
+    'the mean of its available non-play labels.\n']);
+fprintf(file_id,['The scalar first averages each of those responses from ' ...
+    '%g to %g s. Cohen''s d_z divides the mean play-minus-non-play ' ...
+    'difference by the sample SD of the paired differences. Cohen''s d_av ' ...
+    'divides the same mean by the average of the two condition SDs. ' ...
+    'Hedges'' g_z applies the paired small-sample correction to d_z. ' ...
+    'Positive values mean higher normalized activity during play.\n'], ...
+    settings.response_window_seconds);
+fprintf(file_id,['The time-resolved curve applies the same paired d_z ' ...
+    'formula independently at each time bin. The scalar is not the mean ' ...
+    'of that curve.\n']);
+fprintf(file_id,['Each LOAO value removes one animal and recalculates the ' ...
+    'pooled paired effect. It remains a sensitivity estimate.\n\n']);
 fprintf(file_id,'Analysis areas: %s\n',strjoin(area_names,', '));
 fprintf(file_id,'Animals (%d): %s\n',numel(animal_ids), ...
     strjoin(animal_ids,', '));
