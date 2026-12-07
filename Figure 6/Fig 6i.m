@@ -20,39 +20,37 @@ assert(numel(session_pair_id) == nSessions, ...
      '(%d IDs for the currently loaded file).'], nSessions);
 
 freq_ranges = mi_structure(1).freq_pow_range;
-freq_centers = mean(freq_ranges, 2);
-freq_band_names = { ...
-    'Delta (1-4 Hz)', ...
-    '(4-6 Hz)', ...
-    '(5-6 Hz)', ...
-    '(6-12 Hz)', ...
-    '(7-12 Hz)', ...
-    '(12-20 Hz)', ...
-    '(20-40 Hz)'};
-
-nBands = size(freq_ranges, 1);
-assert(numel(freq_band_names) == nBands, ...
-    'freq_band_names must contain one label per frequency band.');
+nSourceBands = size(freq_ranges, 1);
 
 %% Build the session matrix, then merge repeated sessions of each pair
 % MI_session: one row per session.
 % MI_zscore: one row per independent animal pair (the statistical unit).
-MI_session = nan(nSessions, nBands);
+MI_session = nan(nSessions, nSourceBands);
 for session_n = 1:nSessions
     session_values = mi_structure(session_n).mi_global_per_freq(:, 2);
-    assert(numel(session_values) == nBands, ...
+    assert(numel(session_values) == nSourceBands, ...
         'Session %d has a different number of frequency bands.', session_n);
     MI_session(session_n, :) = session_values(:)';
 end
 
-% Frequency band 2 is intentionally excluded from Figure 6i and all of
-% its statistics. Remove the corresponding column and metadata together.
-excluded_band_n = 2;
-MI_session(:, excluded_band_n) = [];
-freq_ranges(excluded_band_n, :) = [];
-freq_centers(excluded_band_n) = [];
-freq_band_names(excluded_band_n) = [];
-nBands = size(MI_session, 2);
+% Keep only delta, 5-6 Hz, and 7-12 Hz. Some saved files call the delta
+% range 1-4 Hz and others 1-5 Hz, so use whichever is present.
+delta_band_n = find(freq_ranges(:, 1) == 1 & ...
+    ismember(freq_ranges(:, 2), [4 5]), 1);
+five_six_band_n = find(all(freq_ranges == [5 6], 2), 1);
+theta_band_n = find(all(freq_ranges == [7 12], 2), 1);
+assert(~isempty(delta_band_n) && ~isempty(five_six_band_n) && ...
+    ~isempty(theta_band_n), ...
+    'Required delta, 5-6 Hz, or 7-12 Hz frequency band is missing.');
+
+selected_bands = [delta_band_n five_six_band_n theta_band_n];
+MI_session = MI_session(:, selected_bands);
+freq_ranges = freq_ranges(selected_bands, :);
+freq_centers = mean(freq_ranges, 2);
+% Use the requested display label for delta even when the saved source
+% range is encoded as 1-4 Hz.
+freq_band_names = {'Delta (1-5 Hz)', '5-6 Hz', 'Theta (7-12 Hz)'};
+nBands = numel(selected_bands);
 
 pair_ids = unique(session_pair_id, 'stable');
 nPairs = numel(pair_ids);
@@ -134,14 +132,8 @@ disp(rm_anova)
 % A two-level repeated-measures comparison is a paired t-test. Here it is
 % applied to pair-level means and followed by Holm correction for testing
 % the two planned contrasts: delta vs 5-6 Hz and delta vs 7-12 Hz theta.
-reference_band_n = find(all(freq_ranges == [1 4], 2), 1);
-low_theta_band_n = find(all(freq_ranges == [5 6], 2), 1);
-theta_band_n = find(all(freq_ranges == [7 12], 2), 1);
-assert(~isempty(reference_band_n) && ~isempty(low_theta_band_n) && ...
-    ~isempty(theta_band_n), ...
-    'Required 1-4, 5-6, or 7-12 Hz frequency band is missing.');
-
-comparison_bands = [low_theta_band_n theta_band_n];
+reference_band_n = 1;
+comparison_bands = [2 3];
 nComparisons = numel(comparison_bands);
 
 p_raw = nan(nComparisons, 1);
