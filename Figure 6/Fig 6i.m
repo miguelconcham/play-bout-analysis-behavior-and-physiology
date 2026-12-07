@@ -45,6 +45,15 @@ for session_n = 1:nSessions
     MI_session(session_n, :) = session_values(:)';
 end
 
+% Frequency band 2 is intentionally excluded from Figure 6i and all of
+% its statistics. Remove the corresponding column and metadata together.
+excluded_band_n = 2;
+MI_session(:, excluded_band_n) = [];
+freq_ranges(excluded_band_n, :) = [];
+freq_centers(excluded_band_n) = [];
+freq_band_names(excluded_band_n) = [];
+nBands = size(MI_session, 2);
+
 pair_ids = unique(session_pair_id, 'stable');
 nPairs = numel(pair_ids);
 MI_zscore = nan(nPairs, nBands);
