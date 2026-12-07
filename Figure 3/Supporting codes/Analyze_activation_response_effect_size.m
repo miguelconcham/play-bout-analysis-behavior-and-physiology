@@ -23,6 +23,10 @@
 % labels are averaged. Cohen's d_z is the mean within-neuron
 % play-minus-non-play difference divided by the SD of those differences.
 %
+% The reporting bar plot uses means across neurons. Each neuron is averaged
+% over the behavior window, and the effect is the trough-neuron mean minus
+% the peak-neuron mean.
+%
 % Required checkpoint, produced by
 % Estiamte_activation_index_and_other_variables.m:
 %   activation_index_A1_A7.mat
@@ -433,6 +437,7 @@ fprintf(['Complementary paired Cohen''s d_z (play - non-play); ' ...
     'normalized-response figures are unchanged.\n']);
 cohens = empty_cohens_result(n_areas,n_animals,n_time);
 n_cohens_types = numel(cohens.type_codes);
+mean_effect = empty_mean_effect(n_areas,n_animals);
 for area_number = 1:n_areas
     source_area = selected_area_index(area_number);
     response_stack = [];
@@ -473,6 +478,9 @@ for area_number = 1:n_areas
         response_stack(:,play_positions,response_index)),3),2);
     nonplay_behavior_count = sum(any(isfinite( ...
         response_stack(:,nonplay_positions,response_index)),3),2);
+    mean_effect = assign_mean_effect_area(mean_effect,area_number, ...
+        play_scalar,nonplay_scalar,reference_type,animal_for_row, ...
+        animal_ids);
 
     for type_number = 1:n_cohens_types
         type_mask = reference_type == cohens.type_codes(type_number);
@@ -615,6 +623,66 @@ sgtitle(['Diamonds: original pooled paired Cohen''s d_z; gray: LOAO ' ...
 print_figure_both(figure_handle,output_folder, ...
     'pooled_and_LOAO_play_minus_nonplay_cohens_dz_scalar',settings);
 
+%% Mean effect during the behavior window
+mean_effect_table = build_mean_effect_detail_table( ...
+    mean_effect,selected_area_names,condition_names,animal_ids);
+writetable(mean_effect_table,fullfile(output_folder, ...
+    'mean_effect_during_behavior_LOAO.csv'));
+mean_effect_report_table = build_mean_effect_report_table( ...
+    mean_effect,pooled_condition_scalar,selected_area_names, ...
+    condition_names);
+writetable(mean_effect_report_table,fullfile(output_folder, ...
+    'mean_effect_during_behavior_for_reporting.csv'));
+disp(mean_effect_report_table)
+
+mean_effect_values = [mean_effect.pooled_effect(:); ...
+    mean_effect.loao_effect(:)];
+mean_effect_values = mean_effect_values(isfinite(mean_effect_values));
+if isempty(mean_effect_values)
+    mean_effect_limits = [-1 1];
+else
+    mean_effect_limits = padded_limits(mean_effect_values, ...
+        settings.shared_y_padding_fraction);
+end
+condition_colors = [0.85 0.10 0.10;0.20 0.20 0.20];
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 0.62]);
+bar_handles = bar(mean_effect.pooled_effect,'grouped');
+hold on
+for condition_number = 1:n_conditions
+    bar_handles(condition_number).FaceColor = ...
+        condition_colors(condition_number,:);
+    bar_handles(condition_number).EdgeColor = 'none';
+end
+group_width = 0.8;
+bar_offsets = ((1:n_conditions)-(n_conditions+1)/2) ...
+    *(group_width/n_conditions);
+for condition_number = 1:n_conditions
+    for excluded_animal = 1:n_animals
+        if n_animals == 1
+            jitter = 0;
+        else
+            jitter = (excluded_animal-(n_animals+1)/2)*0.035;
+        end
+        scatter((1:n_areas)+bar_offsets(condition_number)+jitter, ...
+            reshape(mean_effect.loao_effect( ...
+            :,condition_number,excluded_animal),1,n_areas), ...
+            28,[0.35 0.35 0.35],'filled','MarkerEdgeColor','w', ...
+            'LineWidth',0.4);
+    end
+end
+yline(0,'k:');
+xlim([0.45,n_areas+0.55])
+ylim(mean_effect_limits)
+xticks(1:n_areas)
+xticklabels(selected_area_names)
+ylabel({'Mean trough - mean peak','normalized activity, 0-5 s (z units)'})
+legend(bar_handles,cellstr(condition_names),'Location','best')
+title(['Bars: pooled mean effect during behavior; points: ' ...
+    'leave-one-animal-out'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_mean_effect_during_behavior_bars',settings);
+
 %% Save analysis bundle and documentation
 save(fullfile(output_folder, ...
     'pooled_normalized_response_effect_size_results.mat'), ...
@@ -634,7 +702,8 @@ save(fullfile(output_folder, ...
     'pooled_reversal_interaction','loao_reversal_interaction', ...
     'behavior_table','condition_table','summary_table', ...
     'interaction_table','cohens','cohens_table', ...
-    'cohens_summary_table','-v7.3');
+    'cohens_summary_table','mean_effect','mean_effect_table', ...
+    'mean_effect_report_table','-v7.3');
 
 write_analysis_readme(output_folder,settings,selected_area_names, ...
     animal_ids,play_behavior_indices,nonplay_behavior_indices);
@@ -1314,6 +1383,172 @@ table_out = table(out_area,out_type,out_dz,out_dz_min,out_dz_max, ...
     'NFiniteLOAOEstimates'});
 end
 
+function result = empty_mean_effect(n_areas,n_animals)
+result = struct;
+result.class_names = ["Peak-locked";"Trough-locked"];
+result.class_codes = [1 2];
+n_classes = numel(result.class_codes);
+n_conditions = 2;
+result.pooled_class = nan(n_areas,n_classes,n_conditions);
+result.loao_class = nan(n_areas,n_classes,n_conditions,n_animals);
+result.pooled_n = zeros(n_areas,n_classes,n_conditions);
+result.loao_n = zeros(n_areas,n_classes,n_conditions,n_animals);
+result.pooled_effect = nan(n_areas,n_conditions);
+result.loao_effect = nan(n_areas,n_conditions,n_animals);
+end
+
+function result = assign_mean_effect_area(result,area_number, ...
+        play_scalar,nonplay_scalar,type_index,animal_for_row,animal_ids)
+condition_values = {play_scalar(:),nonplay_scalar(:)};
+for condition_number = 1:numel(condition_values)
+    values = condition_values{condition_number};
+    for class_number = 1:numel(result.class_codes)
+        included = type_index == result.class_codes(class_number) ...
+            & isfinite(values);
+        result.pooled_n(area_number,class_number,condition_number) = ...
+            sum(included);
+        result.pooled_class(area_number,class_number,condition_number) = ...
+            mean_or_nan(values(included));
+    end
+    result.pooled_effect(area_number,condition_number) = ...
+        result.pooled_class(area_number,2,condition_number) ...
+        - result.pooled_class(area_number,1,condition_number);
+    for animal_number = 1:numel(animal_ids)
+        retained_animal = animal_for_row ~= animal_ids(animal_number);
+        for class_number = 1:numel(result.class_codes)
+            included = type_index == result.class_codes(class_number) ...
+                & retained_animal & isfinite(values);
+            result.loao_n(area_number,class_number, ...
+                condition_number,animal_number) = sum(included);
+            result.loao_class(area_number,class_number, ...
+                condition_number,animal_number) = ...
+                mean_or_nan(values(included));
+        end
+        result.loao_effect(area_number,condition_number,animal_number) = ...
+            result.loao_class(area_number,2,condition_number, ...
+            animal_number) ...
+            - result.loao_class(area_number,1,condition_number, ...
+            animal_number);
+    end
+end
+end
+
+function table_out = build_mean_effect_detail_table( ...
+        mean_effect,area_names,condition_names,animal_ids)
+out_area = strings(0,1);
+out_condition = strings(0,1);
+out_estimator = strings(0,1);
+out_excluded = strings(0,1);
+out_peak = zeros(0,1);
+out_trough = zeros(0,1);
+out_effect = zeros(0,1);
+out_n_peak = zeros(0,1);
+out_n_trough = zeros(0,1);
+for aa = 1:numel(area_names)
+    for cc = 1:numel(condition_names)
+        for estimate_number = 0:numel(animal_ids)
+            if estimate_number == 0
+                estimator = "Original pooled";
+                excluded = "";
+                peak_value = mean_effect.pooled_class(aa,1,cc);
+                trough_value = mean_effect.pooled_class(aa,2,cc);
+                effect_value = mean_effect.pooled_effect(aa,cc);
+                n_peak = mean_effect.pooled_n(aa,1,cc);
+                n_trough = mean_effect.pooled_n(aa,2,cc);
+            else
+                estimator = "Pooled LOAO";
+                excluded = animal_ids(estimate_number);
+                peak_value = mean_effect.loao_class( ...
+                    aa,1,cc,estimate_number);
+                trough_value = mean_effect.loao_class( ...
+                    aa,2,cc,estimate_number);
+                effect_value = mean_effect.loao_effect( ...
+                    aa,cc,estimate_number);
+                n_peak = mean_effect.loao_n(aa,1,cc,estimate_number);
+                n_trough = mean_effect.loao_n(aa,2,cc,estimate_number);
+            end
+            out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+            out_condition(end+1,1) = condition_names(cc); %#ok<AGROW>
+            out_estimator(end+1,1) = estimator; %#ok<AGROW>
+            out_excluded(end+1,1) = excluded; %#ok<AGROW>
+            out_peak(end+1,1) = peak_value; %#ok<AGROW>
+            out_trough(end+1,1) = trough_value; %#ok<AGROW>
+            out_effect(end+1,1) = effect_value; %#ok<AGROW>
+            out_n_peak(end+1,1) = n_peak; %#ok<AGROW>
+            out_n_trough(end+1,1) = n_trough; %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_condition,out_estimator,out_excluded, ...
+    out_peak,out_trough,out_effect,out_n_peak,out_n_trough, ...
+    'VariableNames',{'Area','Condition','Estimator','ExcludedAnimal', ...
+    'MeanPeakNormalizedResponse0to5s', ...
+    'MeanTroughNormalizedResponse0to5s', ...
+    'MeanTroughMinusPeak0to5s','NPeakNeurons','NTroughNeurons'});
+end
+
+function table_out = build_mean_effect_report_table( ...
+        mean_effect,median_effect,area_names,condition_names)
+out_area = strings(0,1);
+out_condition = strings(0,1);
+out_peak = zeros(0,1);
+out_trough = zeros(0,1);
+out_effect = zeros(0,1);
+out_n_peak = zeros(0,1);
+out_n_trough = zeros(0,1);
+out_median = zeros(0,1);
+out_loao_min = zeros(0,1);
+out_loao_max = zeros(0,1);
+out_deviation = zeros(0,1);
+out_same_sign = false(0,1);
+out_aligned = zeros(0,1);
+out_n_loao = zeros(0,1);
+for aa = 1:numel(area_names)
+    for cc = 1:numel(condition_names)
+        pooled_value = mean_effect.pooled_effect(aa,cc);
+        values = reshape(mean_effect.loao_effect(aa,cc,:),[],1);
+        valid = isfinite(values);
+        values = values(valid);
+        direction = 1;
+        if cc == 2
+            direction = -1;
+        end
+        out_area(end+1,1) = area_names(aa); %#ok<AGROW>
+        out_condition(end+1,1) = condition_names(cc); %#ok<AGROW>
+        out_peak(end+1,1) = mean_effect.pooled_class(aa,1,cc); %#ok<AGROW>
+        out_trough(end+1,1) = mean_effect.pooled_class(aa,2,cc); %#ok<AGROW>
+        out_effect(end+1,1) = pooled_value; %#ok<AGROW>
+        out_n_peak(end+1,1) = mean_effect.pooled_n(aa,1,cc); %#ok<AGROW>
+        out_n_trough(end+1,1) = mean_effect.pooled_n(aa,2,cc); %#ok<AGROW>
+        out_median(end+1,1) = median_effect(aa,cc); %#ok<AGROW>
+        out_aligned(end+1,1) = direction*pooled_value; %#ok<AGROW>
+        out_n_loao(end+1,1) = numel(values); %#ok<AGROW>
+        if isempty(values)
+            out_loao_min(end+1,1) = NaN; %#ok<AGROW>
+            out_loao_max(end+1,1) = NaN; %#ok<AGROW>
+            out_deviation(end+1,1) = NaN; %#ok<AGROW>
+            out_same_sign(end+1,1) = false; %#ok<AGROW>
+        else
+            out_loao_min(end+1,1) = min(values); %#ok<AGROW>
+            out_loao_max(end+1,1) = max(values); %#ok<AGROW>
+            out_deviation(end+1,1) = max( ...
+                abs(values-pooled_value)); %#ok<AGROW>
+            out_same_sign(end+1,1) = all( ...
+                sign(values) == sign(pooled_value)); %#ok<AGROW>
+        end
+    end
+end
+table_out = table(out_area,out_condition,out_peak,out_trough,out_effect, ...
+    out_n_peak,out_n_trough,out_median,out_loao_min,out_loao_max, ...
+    out_deviation,out_same_sign,out_aligned,out_n_loao,'VariableNames', ...
+    {'Area','Condition','PooledMeanPeak0to5s','PooledMeanTrough0to5s', ...
+    'PooledMeanTroughMinusPeak0to5s','NPeakNeurons','NTroughNeurons', ...
+    'PooledMedianTroughMinusPeak0to5s','LOAOMeanEffectMin', ...
+    'LOAOMeanEffectMax','MaximumAbsoluteLOAODeviationFromPooled', ...
+    'AllLOAOEstimatesRetainPooledSign', ...
+    'DirectionAlignedMeanEffect0to5s','NFiniteLOAOEstimates'});
+end
+
 function write_analysis_readme(output_folder,settings,area_names, ...
         animal_ids,play_indices,nonplay_indices)
 file_name = fullfile(output_folder, ...
@@ -1368,6 +1603,14 @@ fprintf(file_id,['The time-resolved curve applies the same paired d_z ' ...
     'of that curve.\n']);
 fprintf(file_id,['Each LOAO value removes one animal and recalculates the ' ...
     'pooled paired effect. It remains a sensitivity estimate.\n\n']);
+fprintf(file_id,'MEAN EFFECT DURING BEHAVIOR\n\n');
+fprintf(file_id,['Each neuron is averaged from %g to %g s after its ' ...
+    'available behavior labels have been averaged. The mean effect is the ' ...
+    'mean of those trough-locked neurons minus the mean of those ' ...
+    'peak-locked neurons. The bar plot shows the pooled value, and ' ...
+    'mean_effect_during_behavior_for_reporting.csv collects that value, ' ...
+    'the two class means, neuron counts, and the LOAO range for the ' ...
+    'text.\n\n'],settings.response_window_seconds);
 fprintf(file_id,'Analysis areas: %s\n',strjoin(area_names,', '));
 fprintf(file_id,'Animals (%d): %s\n',numel(animal_ids), ...
     strjoin(animal_ids,', '));
