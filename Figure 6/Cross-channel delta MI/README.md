@@ -5,7 +5,7 @@ This analysis is separate from the original Figure 6 MI code.
 ## 1. Estimate and save each session
 
 ```matlab
-cd('<repository>/Figure 6/Cross-channel delta MI')
+run('<repository>/add_repo_paths.m')
 generation_log = GENERATE_cross_channel_delta_mi();
 ```
 
