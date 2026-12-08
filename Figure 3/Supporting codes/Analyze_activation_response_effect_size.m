@@ -45,7 +45,7 @@ clc
 % Data/Analysis results/activation index/.
 output_folder = '';
 
-selected_area_names = ["SupCol", "DLPAG", "LPAG", "VLPAG"];
+selected_area_names = ["SupCol", "DLPAG", "LPAG", "VLPAG", "DR"];
 
 % Behavior indices displayed in section 4 of
 % Figure 3/Figure 3g-h Activation Index.m.
@@ -69,7 +69,7 @@ checkpoint_file = fullfile(activation_folder, ...
 
 if isempty(output_folder)
     output_folder = fullfile(activation_folder, ...
-        'pooled neural response effect size SupCol DLPAG LPAG VLPAG');
+        'pooled neural response effect size SupCol DLPAG LPAG VLPAG DR');
 end
 if ~exist(output_folder, 'dir')
     mkdir(output_folder);
