@@ -29,7 +29,8 @@
 %
 % Cohen's d between trough-locked and peak-locked neurons uses those same
 % behavior-window means. It is calculated separately for play and non-play,
-% and again for every behavior label.
+% and again for every behavior label. The same contrast is also calculated
+% independently at each time bin.
 %
 % Required checkpoint, produced by
 % Estiamte_activation_index_and_other_variables.m:
@@ -443,7 +444,7 @@ cohens = empty_cohens_result(n_areas,n_animals,n_time);
 n_cohens_types = numel(cohens.type_codes);
 mean_effect = empty_mean_effect(n_areas,n_animals);
 class_contrast = empty_class_contrast( ...
-    n_areas,n_animals,n_selected_behaviors);
+    n_areas,n_animals,n_selected_behaviors,n_time);
 for area_number = 1:n_areas
     source_area = selected_area_index(area_number);
     response_stack = [];
@@ -491,7 +492,8 @@ for area_number = 1:n_areas
         response_stack(:,:,response_index),3,'omitmissing');
     class_contrast = assign_class_contrast_area(class_contrast, ...
         area_number,play_scalar,nonplay_scalar,behavior_scalar, ...
-        reference_type,animal_for_row,animal_ids);
+        play_curve,nonplay_curve,reference_type,animal_for_row, ...
+        animal_ids);
 
     for type_number = 1:n_cohens_types
         type_mask = reference_type == cohens.type_codes(type_number);
@@ -785,6 +787,49 @@ sgtitle(['Cohen''s d between trough-locked and peak-locked neurons ' ...
     'for each behavior; play left of the line, non-play right'])
 print_figure_both(figure_handle,output_folder, ...
     'pooled_trough_vs_peak_cohens_d_by_behavior',settings);
+
+class_d_time_limits = shared_area_limits( ...
+    class_contrast.pooled_d_time,settings.shared_y_padding_fraction, ...
+    class_contrast.loao_d_time);
+figure_handle = figure('Visible',settings.figure_visible, ...
+    'Color','w','Units','normalized','OuterPosition',[0 0 1 1]);
+tiledlayout(n_areas,n_conditions,'TileSpacing','compact', ...
+    'Padding','compact');
+for area_number = 1:n_areas
+    for condition_number = 1:n_conditions
+        nexttile
+        hold on
+        for excluded_animal = 1:n_animals
+            curve = reshape(class_contrast.loao_d_time( ...
+                area_number,condition_number,excluded_animal,:),1,n_time);
+            plot(response_time,curve,'-','Color',[0.75 0.75 0.75], ...
+                'LineWidth',0.8);
+        end
+        pooled_curve = reshape(class_contrast.pooled_d_time( ...
+            area_number,condition_number,:),1,n_time);
+        plot(response_time,pooled_curve,'-', ...
+            'Color',condition_colors(condition_number,:),'LineWidth',2.2);
+        xline(0,'k:');
+        xline(5,'k:');
+        yline(0,'k:');
+        xlim([response_time(1),response_time(end)])
+        ylim(class_d_time_limits(area_number,:))
+        if area_number == 1
+            title(condition_names(condition_number))
+        end
+        if condition_number == 1
+            ylabel({selected_area_names(area_number), ...
+                'Cohen''s d','trough - peak'})
+        end
+        if area_number == n_areas
+            xlabel('Warped time (s)')
+        end
+    end
+end
+sgtitle(['Cohen''s d between trough and peak neurons at each time; ' ...
+    'gray: leave-one-animal-out; color: pooled estimate'])
+print_figure_both(figure_handle,output_folder, ...
+    'pooled_trough_vs_peak_cohens_d_time_courses',settings);
 
 %% Save analysis bundle and documentation
 save(fullfile(output_folder, ...
@@ -1653,7 +1698,8 @@ table_out = table(out_area,out_condition,out_peak,out_trough,out_effect, ...
     'DirectionAlignedMeanEffect0to5s','NFiniteLOAOEstimates'});
 end
 
-function result = empty_class_contrast(n_areas,n_animals,n_behaviors)
+function result = empty_class_contrast( ...
+        n_areas,n_animals,n_behaviors,n_time)
 result = struct;
 n_conditions = 2;
 result.pooled_d = nan(n_areas,n_conditions);
@@ -1672,25 +1718,34 @@ result.behavior_g = nan(n_areas,n_behaviors);
 result.behavior_n_trough = zeros(n_areas,n_behaviors);
 result.behavior_n_peak = zeros(n_areas,n_behaviors);
 result.behavior_loao_d = nan(n_areas,n_behaviors,n_animals);
+result.pooled_d_time = nan(n_areas,n_conditions,n_time);
+result.loao_d_time = nan(n_areas,n_conditions,n_animals,n_time);
 end
 
 function result = assign_class_contrast_area(result,area_number, ...
-        play_scalar,nonplay_scalar,behavior_scalar,type_index, ...
-        animal_for_row,animal_ids)
+        play_scalar,nonplay_scalar,behavior_scalar, ...
+        play_curve,nonplay_curve,type_index,animal_for_row,animal_ids)
 condition_values = {play_scalar(:),nonplay_scalar(:)};
+condition_curves = {play_curve,nonplay_curve};
 trough = type_index == 2;
 peak = type_index == 1;
 for condition_number = 1:numel(condition_values)
     values = condition_values{condition_number};
+    curve = condition_curves{condition_number};
     stats = independent_cohens_d(values(trough),values(peak));
     result = store_class_contrast(result,area_number, ...
         condition_number,0,stats);
+    result.pooled_d_time(area_number,condition_number,:) = ...
+        independent_cohens_d_time(curve(trough,:),curve(peak,:));
     for animal_number = 1:numel(animal_ids)
         retained = animal_for_row ~= animal_ids(animal_number);
         stats = independent_cohens_d( ...
             values(trough & retained),values(peak & retained));
         result = store_class_contrast(result,area_number, ...
             condition_number,animal_number,stats);
+        result.loao_d_time(area_number,condition_number, ...
+            animal_number,:) = independent_cohens_d_time( ...
+            curve(trough & retained,:),curve(peak & retained,:));
     end
 end
 for behavior_number = 1:size(behavior_scalar,2)
@@ -1765,6 +1820,31 @@ if stats.pooled_sd > 0
     stats.d = (stats.mean_trough-stats.mean_peak)/stats.pooled_sd;
     stats.g = (1-3/(4*degrees_of_freedom-1))*stats.d;
 end
+end
+
+function d_time = independent_cohens_d_time(trough_matrix,peak_matrix)
+n_time = max(size(trough_matrix,2),size(peak_matrix,2));
+if isempty(trough_matrix) || isempty(peak_matrix)
+    d_time = nan(1,n_time);
+    return
+end
+trough_matrix = double(trough_matrix);
+peak_matrix = double(peak_matrix);
+trough_matrix(~isfinite(trough_matrix)) = NaN;
+peak_matrix(~isfinite(peak_matrix)) = NaN;
+n_trough = sum(isfinite(trough_matrix),1);
+n_peak = sum(isfinite(peak_matrix),1);
+mean_trough = mean(trough_matrix,1,'omitmissing');
+mean_peak = mean(peak_matrix,1,'omitmissing');
+sd_trough = std(trough_matrix,0,1,'omitmissing');
+sd_peak = std(peak_matrix,0,1,'omitmissing');
+degrees_of_freedom = n_trough+n_peak-2;
+pooled_sd = sqrt(((n_trough-1).*sd_trough.^2 ...
+    +(n_peak-1).*sd_peak.^2)./degrees_of_freedom);
+d_time = (mean_trough-mean_peak)./pooled_sd;
+invalid = n_trough < 2 | n_peak < 2 | degrees_of_freedom < 1 ...
+    | ~(pooled_sd > 0);
+d_time(invalid) = NaN;
 end
 
 function table_out = build_class_contrast_table( ...
@@ -1965,7 +2045,9 @@ fprintf(file_id,['For each behavior type, Cohen''s d divides the ' ...
     'within-class SD. Positive values mean higher trough-neuron ' ...
     'activity. The behavior-type bars show play and non-play. The ' ...
     'behavior figure repeats the contrast for every behavior label. ' ...
-    'Both use the %g to %g s window.\n\n'], ...
+    'The time course calculates that Cohen''s d independently at each ' ...
+    'time bin for play and for non-play. Both summaries use the %g to ' ...
+    '%g s window for the bars.\n\n'], ...
     settings.response_window_seconds);
 fprintf(file_id,'Analysis areas: %s\n',strjoin(area_names,', '));
 fprintf(file_id,'Animals (%d): %s\n',numel(animal_ids), ...
