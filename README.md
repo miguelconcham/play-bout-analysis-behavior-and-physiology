@@ -66,7 +66,10 @@ play bout analysis behavior and physiology/
 │   ├── Analyze_acute_phase_locking.m
 │   ├── GENERATE_STIM_CALL_RESPONSES.m
 │   ├── Estimate_stim_call_responses.m
-│   └── Group cross correlation/   # Pooled CCGs of the six lock-by-oscillation groups
+│   ├── Group cross correlation/   # Pooled CCGs of the six lock-by-oscillation groups
+│   ├── Extended_Fig_2_b_c_d_e_Bout_Composition.m  # Play-bout composition (Matias Mugnaini)
+│   ├── Extended_Fig_2_f_Temporal_overlap.m        # Play-behavior overlap (Matias Mugnaini)
+│   └── Extended_Fig_8_a_delta_per_behavior.m      # Delta power by behavior (Matias Mugnaini)
 ├── Synchronous spike artifacts/       # Synchronous-spike waveform and raw-LFP power checks
 │   ├── GENERATE_SYNC_SPIKE_WAVEFORMS.m
 │   ├── Estimate_sync_spike_waveforms.m
@@ -124,10 +127,14 @@ play bout analysis behavior and physiology/
 │   └── Supporting codes/
 ├── Figure 4/
 │   ├── Figure_4_Panels_abc_Extended_Fig_6_ab_v2.m
+│   ├── Figure_4_Panels_abc_ExDatFig_9_abcd.m  # Neuron specificity (Matias Mugnaini)
 │   └── Extended_Fig_6_c_v2.m
 ├── Figure 5/
 │   ├── Figure_5_Panels_bd_v1.m
-│   └── Figure_5_Panel_e_v1.m
+│   ├── Figure_5_Panel_e_v1.m
+│   ├── Figure_5_Panel_e_v2.m          # Pounce decoder (Matias Mugnaini)
+│   ├── Figure_5_Panel_f.m             # POA vs PWIA overlap (Matias Mugnaini)
+│   └── Estimate_Fig_5_f_data_and_split_halve_reliability_ceiling.m
 ├── Figure 6/
 │   ├── Figure 6 Basic MI.m
 │   ├── Fig 6f.m
@@ -291,6 +298,8 @@ Plotting scripts (require local `delta_all_neurons_v2.mat` under the Theta psth 
 | Fig 4a–c; Ext. Data Fig. 6a–b | `Figure 4/Figure_4_Panels_abc_Extended_Fig_6_ab_v2.m` |
 | Ext. Data Fig. 6c | `Figure 4/Extended_Fig_6_c_v2.m` |
 
+Neuron specificity, by Matias Mugnaini: `Figure 4/Figure_4_Panels_abc_ExDatFig_9_abcd.m`. It uses the same neuron table and estimates warped play specificity across areas.
+
 ---
 
 ## Figure 5
@@ -299,6 +308,14 @@ Plotting scripts (require local `delta_all_neurons_v2.mat` under the Theta psth 
 |--------|--------|
 | Fig 5b,d | `Figure 5/Figure_5_Panels_bd_v1.m` |
 | Fig 5e | `Figure 5/Figure_5_Panel_e_v1.m` |
+
+Pounce versus pounce with immobility (POA and PWIA), by Matias Mugnaini:
+
+| Script | What it does |
+|--------|----------------|
+| `Figure 5/Figure_5_Panel_e_v2.m` | Pounce-decoder spatial map and LPAG versus VLPAG comparison |
+| `Figure 5/Estimate_Fig_5_f_data_and_split_halve_reliability_ceiling.m` | Split-half population reliability for POA and PWIA |
+| `Figure 5/Figure_5_Panel_f.m` | Early-window overlap of neurons weighted for POA and PWIA. Run the split-half script first |
 
 ---
 
@@ -320,11 +337,33 @@ Plotting scripts (require local `delta_all_neurons_v2.mat` under the Theta psth 
 
 Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary codes/Estiamte animal aynch all animals.m` and `Estiamte animal aynch all animals_cross_correlograms.m`.
 
+Two-animal supplementary scripts by Matias Mugnaini, in `Figure 6/Supplementary codes/`:
+
+| Script | What it does |
+|--------|----------------|
+| `Figure_6_e_Extended_Fig_10_a.m` | Behavior-regressed interbrain delta correlation for within-bout, pre-onset, whole-available, and onset windows |
+| `Extended_Fig_10_b_d.m` | Same correlation on non-overlapping windows, with lag |
+| `Extended_Fig_10_c_alla_Kingsbury.m` | Kingsbury-style interbrain correlation |
+| `Extended_Fig_10_g_asymmetric_v2.m` | Behavior-regressed interbrain correlation on a longer window |
+| `Extended_Fig_e_DURATION_control_v1.m` | Duration-matched bout shuffle of the interbrain correlation |
+| `Extended_Fig_e_USV_control_v1.m` | USV control of the interbrain correlation |
+| `Extended_Fig_e_Distance_Speed_control_v1.m` | Distance- or speed-matched bout shuffle |
+| `Extended_Fig_10_h_close_far.m` | Close versus far interbrain correlation during non-play. Expects `mi_structure` and `playbout_behavior_all` already in the workspace |
+| `Extended_Fig_10_h_rightmost_v4.m` | Very-far concurrent events. Run in the same session after `Extended_Fig_10_h_close_far.m` |
+
 ---
 
 ## Complementary figures
 
 Same GENERATE → Estimate → Analyze layout as Figure 2/3, for analyses that are not numbered paper panels. Full run table: [`ANALYSES.md`](ANALYSES.md).
+
+Scripts by Matias Mugnaini that are not dual-animal recordings, neuron specificity, or the pounce comparison:
+
+| Script | What it does |
+|--------|----------------|
+| `Complementary figures/Extended_Fig_2_b_c_d_e_Bout_Composition.m` | Play-bout composition from single-implant behavior files |
+| `Complementary figures/Extended_Fig_2_f_Temporal_overlap.m` | Temporal overlap of play behaviors for the implanted animal and partner |
+| `Complementary figures/Extended_Fig_8_a_delta_per_behavior.m` | Delta-power summaries for 16 behaviors, self and partner, from saved PSTHs |
 
 ### LIF neuron model
 
