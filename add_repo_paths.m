@@ -15,6 +15,7 @@ addpath(fullfile(repo_root, 'Figure 1', 'Behavior probability'));
 addpath(genpath(fullfile(repo_root, 'Figure 2', 'Supporting codes')));
 addpath(fullfile(repo_root, 'Figure 3', 'Supporting codes'));
 addpath(fullfile(repo_root, 'Figure 6', 'Supplementary codes'));
+addpath(fullfile(repo_root, 'Figure 6', 'Cross-channel delta MI'));
 addpath(fullfile(repo_root, 'Complementary figures'));
 addpath(fullfile(repo_root, 'Complementary figures', 'ACG power and locking type'));
 addpath(fullfile(repo_root, 'Complementary figures', 'Session ACG'));
