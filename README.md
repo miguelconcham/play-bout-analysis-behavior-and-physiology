@@ -412,28 +412,6 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
-| a | Play-session spectrum with aperiodic, delta, and theta fits | `Figure 2/Supporting codes/LFP spectra/Analyse_play_session_lpag_spectra.m` | whole script |
-| b | Centers of the detected periodic components | `Figure 2/Supporting codes/Region gaussian centers/Analyse_play_session_region_gaussian_centers.m` | whole script |
-| c | Gaussian mixture of those center frequencies | `Figure 2/Supporting codes/Region gaussian centers/Analyse_play_session_region_gaussian_centers.m` | whole script |
-| d | Mean periodic spectrum after removing theta and the aperiodic fit | `Figure 2/Supporting codes/LFP spectra/Analyse_play_session_lpag_spectra.m` | whole script |
-| e | Oscillatory autocorrelogram at high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
-| f | Non-oscillatory autocorrelogram | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
-| g | Oscillatory versus non-oscillatory classification of autocorrelogram features | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
-| h | Surrogate-normalized autocorrelograms of the two classes | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
-| i | Same neuron at low and high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
-| j | Mean autocorrelograms, low versus high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
-| k | Oscillatory strength and trough prominence, low versus high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
-
----
-
-## Extended Data Fig. 4
-
-<img src="Paper figures/Extended Data Fig 4.png" alt="Extended Data Fig. 4" width="800">
-
-**Panel table for the figure above (Extended Data Fig. 4).**
-
-| Panel | What it is | Script | Section |
-|-------|------------|--------|---------|
 | a | Delta power around pounce and pounce with immobilization | `Figure 2/Supporting codes/Theta frequency coupling/Analyze_psth_all_behaviors_theta_gamma.m` | after `Estimate_psth_all_behaviors_theta_gamma.m` |
 | b | Speed around the engaged state, and play versus non-play at matched speed | `Figure 2/Supporting codes/Speed and peak frequency/Analyze_speed_freq_relation.m` | after `Estimate_speed_freq_relation.m` |
 | c | Distance around the engaged state, and play versus non-play at matched distance | `Figure 2/Supporting codes/Speed and peak frequency/Analyze_distance_freq_relation.m` | whole script |
@@ -447,6 +425,28 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 | k | Play time with the first versus second partner | `Figure 2/Play partner.m` | `%% 6 (Supp Fig 2h)` |
 | l | Delta-power difference, first versus second partner | `Figure 2/Play partner.m` | `%% 6 (Supp Fig 2h)` |
 | m | Pre-play delta-power difference | `Figure 2/Play partner.m` | `%% 4 Supp Fig 2i` |
+
+---
+
+## Extended Data Fig. 4
+
+<img src="Paper figures/Extended Data Fig 4.png" alt="Extended Data Fig. 4" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 4).**
+
+| Panel | What it is | Script | Section |
+|-------|------------|--------|---------|
+| a | Play-session spectrum with aperiodic, delta, and theta fits | `Figure 2/Supporting codes/LFP spectra/Analyse_play_session_lpag_spectra.m` | whole script |
+| b | Centers of the detected periodic components | `Figure 2/Supporting codes/Region gaussian centers/Analyse_play_session_region_gaussian_centers.m` | whole script |
+| c | Gaussian mixture of those center frequencies | `Figure 2/Supporting codes/Region gaussian centers/Analyse_play_session_region_gaussian_centers.m` | whole script |
+| d | Mean periodic spectrum after removing theta and the aperiodic fit | `Figure 2/Supporting codes/LFP spectra/Analyse_play_session_lpag_spectra.m` | whole script |
+| e | Oscillatory autocorrelogram at high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
+| f | Non-oscillatory autocorrelogram | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
+| g | Oscillatory versus non-oscillatory classification of autocorrelogram features | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
+| h | Surrogate-normalized autocorrelograms of the two classes | `Complementary figures/ACG power and locking type/Plot_acg_population_logit.m` | whole script |
+| i | Same neuron at low and high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
+| j | Mean autocorrelograms, low versus high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
+| k | Oscillatory strength and trough prominence, low versus high delta power | `Complementary figures/Analyze_play_power_acg.m` | after `Estimate_play_power_acg.m` |
 
 ---
 
