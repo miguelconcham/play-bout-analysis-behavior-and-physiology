@@ -1,7 +1,8 @@
 function figure_handle = plot_region_gaussian_centers( ...
         region_results, frequency_limits, selection_criterion, ...
         threshold_hz, histogram_bin_hz, spectral_method, ...
-        minimum_assignment_posterior, amplitude_confidence_level)
+        minimum_assignment_posterior, amplitude_confidence_level, ...
+        display_options)
 %PLOT_REGION_GAUSSIAN_CENTERS  Centers, BIC/AIC, mixture, and bump height.
 %
 % One row per region. The left panel is the information criterion for
@@ -13,6 +14,11 @@ function figure_handle = plot_region_gaussian_centers( ...
 % minimum_assignment_posterior and exceeds the other components. The same
 % panel draws the median height in each frequency bin and its confidence
 % interval. histogram_bin_hz is that bin width.
+%
+% display_options is optional. row_label replaces "region" in the title.
+% figure_name sets the window title. delta_band, a [low high] pair in Hz,
+% draws a band behind the center histogram. A row may set histogram_color,
+% and n_counted with count_label, without changing the default titles.
 
 if nargin < 4
     threshold_hz = [];
@@ -29,6 +35,10 @@ end
 if nargin < 8 || isempty(amplitude_confidence_level)
     amplitude_confidence_level = 0.95;
 end
+if nargin < 9 || isempty(display_options)
+    display_options = struct();
+end
+display_options = fill_display_options(display_options);
 
 n_regions = numel(region_results);
 height_limits = shared_bump_height_limits(region_results);
@@ -38,10 +48,7 @@ if strcmpi(criterion, 'AIC')
 elseif strcmpi(criterion, 'BIC')
     criterion = 'BIC';
 end
-figure_name = 'Regional Gaussian-center mixtures';
-if ~isempty(spectral_method)
-    figure_name = sprintf('%s | %s', figure_name, spectral_method);
-end
+figure_name = mixture_figure_name(display_options, spectral_method);
 figure_handle = figure('Name', figure_name, 'Color', 'w', ...
     'Position', [40 40 1560 max(280, 230 * n_regions)]);
 
@@ -53,7 +60,7 @@ for region_n = 1:n_regions
 
     subplot(n_regions, 3, (region_n - 1) * 3 + 2)
     plot_distribution(this_region, frequency_limits, threshold_hz, ...
-        histogram_bin_hz, label_x)
+        histogram_bin_hz, label_x, display_options)
 
     subplot(n_regions, 3, (region_n - 1) * 3 + 3)
     plot_amplitudes(this_region, frequency_limits, label_x, ...
@@ -61,14 +68,15 @@ for region_n = 1:n_regions
         amplitude_confidence_level)
 end
 
+row_label = char(string(display_options.row_label));
 if isempty(spectral_method)
     title_text = sprintf( ...
-        ['Gaussian bump centers and heights by region | ' ...
-        '%s selects the mixture'], criterion);
+        ['Gaussian bump centers and heights by %s | ' ...
+        '%s selects the mixture'], row_label, criterion);
 else
     title_text = sprintf( ...
-        ['%s Gaussian bump centers and heights by region | ' ...
-        '%s selects the mixture'], spectral_method, criterion);
+        ['%s Gaussian bump centers and heights by %s | ' ...
+        '%s selects the mixture'], spectral_method, row_label, criterion);
 end
 sgtitle(title_text)
 end
@@ -151,14 +159,14 @@ box off
 end
 
 function plot_distribution(this_region, frequency_limits, threshold_hz, ...
-        histogram_bin_hz, label_x)
+        histogram_bin_hz, label_x, display_options)
 centers = this_region.fit.center_frequencies(:);
 centers = centers(isfinite(centers));
 hold on
 if ~isempty(centers)
     histogram(centers, 'Normalization', 'pdf', ...
         'BinWidth', histogram_bin_hz, ...
-        'FaceColor', region_mixture_color(this_region.name), ...
+        'FaceColor', histogram_face_color(this_region), ...
         'EdgeColor', 'none', 'FaceAlpha', 0.45, ...
         'HandleVisibility', 'off');
 end
@@ -198,11 +206,13 @@ if ~fitted
         'Interpreter', 'none', 'FontSize', 8);
 end
 
+[unit_count, unit_label] = distribution_count(this_region);
 xlabel_if(label_x, 'Gaussian center frequency (Hz)')
 ylabel('Probability density')
-title(sprintf('%s | %d centers, %d channels', this_region.name, ...
-    this_region.n_peaks, this_region.n_channels))
+title(sprintf('%s | %d centers, %d %s', this_region.name, ...
+    this_region.n_peaks, unit_count, unit_label))
 xlim(frequency_limits(:).')
+shade_delta_band(display_options)
 
 if fitted
     component_labels = arrayfun(@(component_n) sprintf( ...
@@ -412,6 +422,73 @@ function xlabel_if(label_x, label)
 if label_x
     xlabel(label)
 end
+end
+
+function display_options = fill_display_options(display_options)
+if ~isstruct(display_options)
+    error('regionGaussianCenters:display', ...
+        'display_options must be a struct.');
+end
+if ~isfield(display_options, 'row_label') || isempty(display_options.row_label)
+    display_options.row_label = 'region';
+end
+if ~isfield(display_options, 'figure_name')
+    display_options.figure_name = '';
+end
+if ~isfield(display_options, 'delta_band')
+    display_options.delta_band = [];
+end
+end
+
+function figure_name = mixture_figure_name(display_options, spectral_method)
+if ~isempty(display_options.figure_name)
+    figure_name = char(string(display_options.figure_name));
+    return
+end
+if strcmp(char(string(display_options.row_label)), 'region')
+    figure_name = 'Regional Gaussian-center mixtures';
+else
+    figure_name = sprintf('Gaussian-center mixtures by %s', ...
+        char(string(display_options.row_label)));
+end
+if ~isempty(spectral_method)
+    figure_name = sprintf('%s | %s', figure_name, spectral_method);
+end
+end
+
+function face_color = histogram_face_color(this_region)
+if isfield(this_region, 'histogram_color') && ...
+        numel(this_region.histogram_color) == 3 && ...
+        all(isfinite(this_region.histogram_color))
+    face_color = double(this_region.histogram_color(:).');
+    return
+end
+face_color = region_mixture_color(this_region.name);
+end
+
+function [unit_count, unit_label] = distribution_count(this_region)
+unit_count = this_region.n_channels;
+unit_label = 'channels';
+if isfield(this_region, 'n_counted') && ~isempty(this_region.n_counted)
+    unit_count = this_region.n_counted;
+end
+if isfield(this_region, 'count_label') && ~isempty(this_region.count_label)
+    unit_label = char(string(this_region.count_label));
+end
+end
+
+function shade_delta_band(display_options)
+band = display_options.delta_band;
+if isempty(band) || numel(band) ~= 2 || ~all(isfinite(band))
+    return
+end
+band = double(band(:).');
+band_limits = ylim;
+band_patch = patch([band(1) band(2) band(2) band(1)], ...
+    [band_limits(1) band_limits(1) band_limits(2) band_limits(2)], ...
+    [0.75 0.85 0.95], 'EdgeColor', 'none', 'FaceAlpha', 0.35, ...
+    'HandleVisibility', 'off');
+uistack(band_patch, 'bottom');
 end
 
 function color = region_mixture_color(name)
