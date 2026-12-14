@@ -138,7 +138,17 @@ play bout analysis behavior and physiology/
 ├── Figure 6/
 │   ├── Figure 6 Basic MI.m
 │   ├── Fig 6f.m
-│   └── Fig 6i.m
+│   ├── Fig 6i.m
+│   └── Supplementary codes/           # Two-animal scripts, including Extended Fig. 10
+│       ├── Figure_6_e_Extended_Fig_10_a.m
+│       ├── Extended_Fig_10_b_d.m
+│       ├── Extended_Fig_10_c_alla_Kingsbury.m
+│       ├── Extended_Fig_10_g_asymmetric_v2.m
+│       ├── Extended_Fig_10_h_close_far.m
+│       ├── Extended_Fig_10_h_rightmost_v4.m
+│       ├── Extended_Fig_e_DURATION_control_v1.m
+│       ├── Extended_Fig_e_USV_control_v1.m
+│       └── Extended_Fig_e_Distance_Speed_control_v1.m
 └── Data/                              # Local copies (not in git)
 ```
 
