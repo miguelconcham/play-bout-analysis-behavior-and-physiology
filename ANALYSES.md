@@ -1,6 +1,6 @@
 # Analysis catalog
 
-Which script to run for each analysis in this repository. Paper-panel letters live in [`README.md`](README.md). This file lists **every analysis that exists**, including supporting and complementary work that is not a numbered main or supplementary figure.
+Which script to run for each analysis in this repository. Main-figure panel letters live in [`README.md`](README.md). This file lists **every analysis that exists**, including supporting and complementary work that is not a numbered main figure. Supplementary panel letters are omitted; they no longer match the current figures.
 
 Run `add_repo_paths.m` once per MATLAB session before Estimate / Analyze / GENERATE scripts.
 
@@ -22,21 +22,21 @@ Figure 2 supporting code: use **`Figure 2/Supporting codes/`**. Earlier copies l
 |----------|--------|--------------------|------------------------|
 | Play-bout intervals, duration, speed–call CCG | Fig 1g–h | — | `Figure 1/Figure 1 Play Bouts.m` |
 | Behavior probability around selected behavior offsets, split by target performer and partner; paired-target play/aggressive/exploratory curves with pooled, session-stratified gray-window and bin-wise max-T permutation tests; time-wrapped before-onset versus after-offset test for the same three groups, separately for each target, plus a two-sided bin-wise test of each post-offset bin against the mean rate in a selectable pre-onset window | extra | `Figure 1/Behavior probability/Estimate_behavior_probability.m` | `Figure 1/Behavior probability/Analyze_behavior_probability.m` |
-| Motion–USV features for LDA / UMAP | Fig 1c–d, Supp 1 | `Figure 1/LDA analysis/Obtain_Feature_USV_space.m` | `Figure 1/Figure 1 LDA.m` |
+| Motion–USV features for LDA / UMAP | Fig 1c–d | `Figure 1/LDA analysis/Obtain_Feature_USV_space.m` | `Figure 1/Figure 1 LDA.m` |
 | CNN on locomotion features | extra | `Obtain_Feature_USV_space.m` (features) | `Figure 1/LDA analysis/Convolutional classification.ipynb` |
-| HMM inputs from speed + calls | Fig 1, Supp 2 | `Figure 1/HMM modeling/CreateHMMFIiles.m` (calls `Create_HMM_inputs.m`) | Python: `Figure 1/HMM modeling/python hmm estimate.txt` |
-| HMM states, play score, engaged vs unengaged | Fig 1e–f, Supp 2 | after Python HMM | `Figure 1/HMM modeling/Load_HMM_outputs_and_analyze.m` then `Figure 1/Figure 1 HMM.m` |
+| HMM inputs from speed + calls | Fig 1 | `Figure 1/HMM modeling/CreateHMMFIiles.m` (calls `Create_HMM_inputs.m`) | Python: `Figure 1/HMM modeling/python hmm estimate.txt` |
+| HMM states, play score, engaged vs unengaged | Fig 1e–f | after Python HMM | `Figure 1/HMM modeling/Load_HMM_outputs_and_analyze.m` then `Figure 1/Figure 1 HMM.m` |
 | Manual click tracking (focal animal, partner, arena) | extra (feeds Fig 1) | — | `manual traking/manual_traking.m` |
-| Play-bout LFP band-power PSTH (delta / theta / gamma) | Fig 2c–f, Supp 4a,d | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_band_power.m` | `Figure 2/Figure 2.m` |
-| Unique \(R^2\) / GLM of band power | Fig 2g, Supp 4c,f | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_all_regressors.m` | `Figure 2/Figure 2.m` (`%% 7`) |
-| Reciprocal vs non-reciprocal play vs delta | Fig 2h, Supp 3a–f | `Estimate_psth_all_regressors.m` | `Figure 2/Reciprocity.m` |
-| First vs second play partner vs delta | Supp 3g–i | play-bout PSTH (`Estimate_psth_band_power.m`) | `Figure 2/Play partner.m` |
-| Delta PSTH per annotated behavior | extra (feeds Supp 3) | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_all_behaviors.m` | `Figure 2/Supporting codes/Play and behavior PSTH/Analyze_psth_all_behaviors.m` |
+| Play-bout LFP band-power PSTH (delta / theta / gamma) | Fig 2c–f | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_band_power.m` | `Figure 2/Figure 2.m` |
+| Unique \(R^2\) / GLM of band power | Fig 2g | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_all_regressors.m` | `Figure 2/Figure 2.m` (`%% 7`) |
+| Reciprocal vs non-reciprocal play vs delta | Fig 2h | `Estimate_psth_all_regressors.m` | `Figure 2/Reciprocity.m` |
+| First vs second play partner vs delta | — | play-bout PSTH (`Estimate_psth_band_power.m`) | `Figure 2/Play partner.m` |
+| Delta PSTH per annotated behavior | extra | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_all_behaviors.m` | `Figure 2/Supporting codes/Play and behavior PSTH/Analyze_psth_all_behaviors.m` |
 | Per-behavior PSTH grand averages, delta / theta / gamma, play and non-play, implanted animal and partner | extra | `Figure 2/Supporting codes/Theta frequency coupling/Estimate_psth_all_behaviors_theta_gamma.m` | `Figure 2/Supporting codes/Theta frequency coupling/Analyze_psth_all_behaviors_theta_gamma.m` |
 | Pre-onset spectrum of that PSTH (theta by default; FOOOF periodic component), and whether one animal carries the 2–3 Hz peak | extra | `Figure 2/Supporting codes/Theta frequency coupling/Estimate_psth_all_behaviors_theta_gamma.m` | `Figure 2/Supporting codes/Theta frequency coupling/Analyze_psth_preonset_spectrum.m` |
 | Behavior/play-bout onset–offset raw LFP + paired-baseline kCSD | extra | `CSD analysis/Estimate_behavior_aligned_csd.m` | Python: `CSD analysis/behavior_aligned_kcsd.py`, then `CSD analysis/area_csd_consistency.py` |
-| Call-locked LFP power PSTH | Supp 4e | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_calls_all_animals.m` | `Figure 2/Figure 2.m` (`%% 13`–`%% 17`); plots also inside Estimate |
-| Speed vs LFP band power | Supp 4b; extra | `Figure 2/Supporting codes/Speed and peak frequency/Estimate_speed_freq_relation.m` | `Figure 2/Supporting codes/Speed and peak frequency/Analyze_speed_freq_relation.m`; also `Figure 2.m` `%% 18`–`%% 21` |
+| Call-locked LFP power PSTH | — | `Figure 2/Supporting codes/Play and behavior PSTH/Estimate_psth_calls_all_animals.m` | `Figure 2/Figure 2.m` (`%% 13`–`%% 17`); plots also inside Estimate |
+| Speed vs LFP band power | extra | `Figure 2/Supporting codes/Speed and peak frequency/Estimate_speed_freq_relation.m` | `Figure 2/Supporting codes/Speed and peak frequency/Analyze_speed_freq_relation.m`; also `Figure 2.m` `%% 18`–`%% 21` |
 | Speed-binned delta and theta peak frequency (FOOOF, per session) | extra | `Figure 2/Supporting codes/Speed and peak frequency/Estimate_speed_peak_frequency.m` | `Figure 2/Supporting codes/Speed and peak frequency/Analyze_speed_peak_frequency.m` |
 | Cross-frequency coupling (mid-PAG) | extra / CFC panel | `Figure 2/Supporting codes/Theta frequency coupling/Estimate_freq_coupling.m` | `Figure 2/Supporting codes/Theta frequency coupling/Analyze_freq_coupling.m`; `Figure 2/Supporting codes/Theta frequency coupling/CrossFreq coupling.m` |
 | CFC maps along the probe | extra | `Figure 2/Supporting codes/Theta frequency coupling/Estimate_freq_coupling_maps.m` | `Figure 2/Supporting codes/Theta frequency coupling/Analyze_freq_coupling_maps.m` |
@@ -57,13 +57,13 @@ Figure 2 supporting code: use **`Figure 2/Supporting codes/`**. Earlier copies l
 | Fig 3e PPC delta-power controls (1-s amplitude matching, pre-play null) | referee control | `Figure 3/Supporting codes/Estimate_phase_locking_power_control.m` | `Figure 3/Supporting codes/Analyze_play_ppc_amplitude_matched.m` |
 | Fig 3e PPC power-contrast null (session non-play tails) | referee control | `Figure 3/Supporting codes/Estimate_phase_locking_power_contrast.m` | `Figure 3/Supporting codes/Analyze_play_ppc_power_contrast.m` |
 | Play vs non-play delta peak/trough PSTH | extra | after phase-coupling Estimate | `Figure 3/Supporting codes/LOAD_AND_PLOT_psth_deltapeak_play_noplay.m` |
-| Activation index and bout-aligned rates | Fig 3f–h, Supp 5a–d | `Figure 3/Supporting codes/Estiamte_activation_index_and_other_variables.m` | `Figure 3/Figure 3g-h Activation Index.m`; example: `Figure 3/SuppFig4 ActivationIndex Example.m` |
+| Activation index and bout-aligned rates | Fig 3f–h | `Figure 3/Supporting codes/Estiamte_activation_index_and_other_variables.m` | `Figure 3/Figure 3g-h Activation Index.m`; example: `Figure 3/SuppFig4 ActivationIndex Example.m` |
 | Activation-index animal-nesting feasibility audit (coverage, bootstrap precision, blinded simulations, and diagnostic figures; no biological effect estimates) | design check | activation-index Estimate through the A1–A7 checkpoint | `Figure 3/Supporting codes/Assess_activation_index_hierarchical_feasibility.m` |
 | Pooled-population activation-index leave-one-animal-out sensitivity for SupCol, LPAG, and VLPAG (remove one animal's neurons before rebuilding the pooled estimator; no animal-local activation-index results) | descriptive nesting check | activation-index Estimate through the section-6 and A1–A7 checkpoints | `Figure 3/Supporting codes/Analyze_activation_index_by_animal.m` |
 | Behavior-resolved rate modulation (A1–A7) | extra / extended | `Estiamte_activation_index_and_other_variables.m` | `Figure 3/Fig A1-A7 behavior modulation.m` |
 | Activation index vs delta power | extra (former supp) | activation-index Estimate | `Figure 3/Former Supplementary Figure Correlation between power and activation index.m` |
-| Pairwise spike cross-correlograms | Fig 3i, Supp 5f–g | `Figure 3/Supporting codes/Estimate cross correlogram all aniamls.m` | `Figure 3/Supporting codes/ANALYZE cross correlogram all aniamls.m`; `Figure 3/Figure 3i cross correlogram.m` |
-| Coincidence / surprise around lag 0 | Fig 3k, Supp 5h | `Figure 3/Supporting codes/Estimate suprise statistics  all aniamls.m` | `Figure 3/Figure 3k Coincident events.m`; `Figure 3/Supporting codes/ANALYSE suprise statistics  all aniamls v2.m` |
+| Pairwise spike cross-correlograms | Fig 3i | `Figure 3/Supporting codes/Estimate cross correlogram all aniamls.m` | `Figure 3/Supporting codes/ANALYZE cross correlogram all aniamls.m`; `Figure 3/Figure 3i cross correlogram.m` |
+| Coincidence / surprise around lag 0 | Fig 3k | `Figure 3/Supporting codes/Estimate suprise statistics  all aniamls.m` | `Figure 3/Figure 3k Coincident events.m`; `Figure 3/Supporting codes/ANALYSE suprise statistics  all aniamls v2.m` |
 | LFP phase of coincident spikes | Fig 3j | `Figure 3/Supporting codes/Estiamte_phase_coincidence.m` | `Figure 3/Supporting codes/ANALYZE_phase_coincidence.m`; `Figure 3/Fig 3j.m` |
 | Coincidence-phase extra plots | extra (former supp) | `Estiamte_phase_coincidence.m` | `Figure 3/Former Supplementary Figure Phase of coincident events.m` |
 | Rate + coincidence phase (shift-o-gram) | extra | `Figure 3/Supporting codes/Estimate rate coincidence phase.m` | same script (Estimate also plots) |
