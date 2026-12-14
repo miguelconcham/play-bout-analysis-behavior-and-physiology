@@ -162,6 +162,8 @@ Panel letters below follow the revised manuscript. Figures 1–3 keep the same p
 
 <img src="Paper figures/Figure 1.png" alt="Figure 1" width="800">
 
+**Panel table for the figure above (Figure 1).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Play-session schematic | — (illustration) | — |
@@ -196,6 +198,8 @@ HMM pipeline order: `Figure 1/HMM modeling/README.md`.
 ## Figure 2
 
 <img src="Paper figures/Figure 2.png" alt="Figure 2" width="800">
+
+**Panel table for the figure above (Figure 2).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -247,6 +251,8 @@ The original (pre-v2) Figure 2 pipeline lives outside this repository, in the pa
 ## Figure 3
 
 <img src="Paper figures/Figure 3.png" alt="Figure 3" width="520">
+
+**Panel table for the figure above (Figure 3).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -303,6 +309,8 @@ The overall result averages residual PPC change within animal.
 
 <img src="Paper figures/Figure 4.png" alt="Figure 4" width="800">
 
+**Panel table for the figure above (Figure 4).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Neurons modulated by at least one play behavior, clustered by self-driven play specificity | `Figure 4/Figure_4_Panels_abc_ExDatFig_9_abcd.m` | warped play specificity |
@@ -316,6 +324,8 @@ The overall result averages residual PPC change within animal.
 ## Figure 5
 
 <img src="Paper figures/Figure 5.png" alt="Figure 5" width="800">
+
+**Panel table for the figure above (Figure 5).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -337,6 +347,8 @@ The overall result averages residual PPC change within animal.
 
 <img src="Paper figures/Figure 6.png" alt="Figure 6" width="520">
 
+**Panel table for the figure above (Figure 6).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Dual-animal delta traces during play | — (illustration); traces from MI structs | — |
@@ -356,6 +368,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 1
 
 <img src="Paper figures/Extended Data Fig 1.png" alt="Extended Data Fig. 1" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 1).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -377,6 +391,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 
 <img src="Paper figures/Extended Data Fig 2.png" alt="Extended Data Fig. 2" width="800">
 
+**Panel table for the figure above (Extended Data Fig. 2).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Behavior probability around time-warped play-bout onset and offset | `Figure 1/Behavior probability/Analyze_behavior_probability.m` | after `Estimate_behavior_probability.m` |
@@ -391,6 +407,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 3
 
 <img src="Paper figures/Extended Data Fig 3.png" alt="Extended Data Fig. 3" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 3).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -411,6 +429,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 4
 
 <img src="Paper figures/Extended Data Fig 4.png" alt="Extended Data Fig. 4" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 4).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -434,6 +454,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 
 <img src="Paper figures/Extended Data Fig 5.png" alt="Extended Data Fig. 5" width="800">
 
+**Panel table for the figure above (Extended Data Fig. 5).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Theta power at play-bout onset | `Figure 2/Figure 2.m` | `%% 12 (Fig 2e,f and Supp Fig 4a,d)` (theta) |
@@ -451,6 +473,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 
 <img src="Paper figures/Extended Data Fig 6.png" alt="Extended Data Fig. 6" width="800">
 
+**Panel table for the figure above (Extended Data Fig. 6).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | LPAG play-bout heatmap by locking type | `Figure 3/SuppFig4 ActivationIndex Example.m` | example heatmap |
@@ -465,6 +489,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 7
 
 <img src="Paper figures/Extended Data Fig 7.png" alt="Extended Data Fig. 7" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 7).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -482,6 +508,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 
 <img src="Paper figures/Extended Data Fig 8.png" alt="Extended Data Fig. 8" width="800">
 
+**Panel table for the figure above (Extended Data Fig. 8).**
+
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
 | a | Delta power for each play and non-play behavior, self and other | `Complementary figures/Extended_Fig_8_a_delta_per_behavior.m` | `%% FIT ORIGINAL LME FOR EACH BEHAVIOR AND ROLE` |
@@ -492,6 +520,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 9
 
 <img src="Paper figures/Extended Data Fig 9.png" alt="Extended Data Fig. 9" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 9).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
@@ -506,6 +536,8 @@ Rebuild MI / CCG structs from two-animal recordings with `Figure 6/Supplementary
 ## Extended Data Fig. 10
 
 <img src="Paper figures/Extended Data Fig 10.png" alt="Extended Data Fig. 10" width="800">
+
+**Panel table for the figure above (Extended Data Fig. 10).**
 
 | Panel | What it is | Script | Section |
 |-------|------------|--------|---------|
